@@ -1634,21 +1634,52 @@
     return /[a-z]/.test(ch) ? ch.toUpperCase() : ch;
   }
 
-  // 图片加载失败：先试后备服务，全部失败再退化成首字母块
-  window.addEventListener('error', (e) => {
-    const el = e.target;
-    if (!el || el.tagName !== 'IMG' || !el.classList.contains('bm-fav')) return;
+  // favicon 降级：后备服务 → 首字母色块
+  function faviconFallback(el) {
     const rest = String(el.dataset.chain || '').split('|').filter(Boolean);
     if (rest.length) {
       el.dataset.chain = rest.slice(1).join('|');
       el.src = rest[0];
+      armFavicon(el);
       return;
     }
     const span = document.createElement('span');
     span.className = 'bm-letter';
     span.textContent = el.dataset.letter || '?';
     el.replaceWith(span);
+  }
+
+  // 有些域名会一直挂着不响应，超时也要降级，否则图标位置空白
+  const favTimers = new WeakMap();
+  function armFavicon(el) {
+    clearTimeout(favTimers.get(el));
+    const timer = setTimeout(() => {
+      if (!el.isConnected) return;
+      if (el.complete && el.naturalWidth > 0) return;
+      faviconFallback(el);
+    }, 4000);
+    favTimers.set(el, timer);
+  }
+
+  window.addEventListener('error', (e) => {
+    const el = e.target;
+    if (!el || el.tagName !== 'IMG' || !el.classList.contains('bm-fav')) return;
+    faviconFallback(el);
   }, true);
+
+  // 新插入的图标也挂上超时保护（innerHTML 渲染不会触发 load 事件回调）
+  if (typeof MutationObserver === 'function') {
+    const mo = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const node of r.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.matches?.('img.bm-fav')) armFavicon(node);
+          else node.querySelectorAll?.('img.bm-fav').forEach(armFavicon);
+        }
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
 
   function renderBrowser(d) {
     const vals = (d && d.values) || [];
