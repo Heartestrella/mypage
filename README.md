@@ -2,7 +2,7 @@
 
 Go 写的个人主页 / 导航 Dashboard：单二进制、前端零构建，天气、系统状态、Docker、RSS、自定义 API、图表、Python 插件。
 
-界面沿用 ZCode 设计系统：中性灰底、单色品牌、12/8/6px 圆角，靠边框和层级区分信息。
+
 
 ![预览](docs/preview.png)
 
