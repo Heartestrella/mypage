@@ -45,6 +45,8 @@ Go 通过 stdin 传入：
 | `table` | `columns:[{key,label}]`、`rows:[{key:value}]` 或二维数组 |
 | `list` | `items:[{title,meta,url}]` |
 | `text` | `{"text":"多行文本"}` |
+| `audio` | `{"tracks":[{"name","artist","url","cover"}],"list":true,"hint":""}`，由核心画成播放器 |
+| `html` | `{"html":"..."}` 原样插入，仅给可信插件用 |
 | `raw` | 其他 JSON 原样展示 |
 
 ## 元信息
@@ -60,6 +62,7 @@ Go 通过 stdin 传入：
 | `refresh` | 默认刷新秒数，5~86400 |
 | `entry` | 目录插件的入口脚本，默认 `main.py` |
 | `fields` | 配置字段，和内置组件的表单字段相同 |
+| `settingsHtml` | 追加在设置表单末尾的自定义 HTML，用来写说明或放自己的控件 |
 | `defaultOptions` | 默认参数 |
 
 `fields` 会自动生成设置表单；没写 `refresh` 字段时，Go 会补一个数字输入。
@@ -78,6 +81,27 @@ widgets:
       path: /
       refresh: 120
 ```
+
+## 播放器视图
+
+`view: "audio"` 只负责给数据，播放/暂停、上下曲、进度条、歌单高亮都由前端统一处理：
+
+```json
+{
+  "view": "audio",
+  "tracks": [
+    {"name": "夜航星", "artist": "不才", "url": "https://.../1.mp3", "cover": "https://.../1.jpg"}
+  ],
+  "list": true,
+  "hint": "抓取失败或跳过版权曲目时的提示"
+}
+```
+
+没有 `url` 的曲目会被前端过滤；`list: false` 只留播放条。仓库自带 `plugins/music.py`：
+
+- `adapter: meting` + 公共接口 `https://api.injahow.cn/meting/`，免登录抓公开歌单。
+- `adapter: ncm` 指向自建 [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)，`cookie` 填 `MUSIC_U=...` 可读自己的私密歌单，`level` 选音质。
+- 服务端 `urllib` 请求，没有 CORS 限制；插件本身只做「歌单 ID → 可播地址」的转换。
 
 ![Python 插件](preview-plugins.png)
 

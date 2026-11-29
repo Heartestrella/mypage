@@ -26,6 +26,8 @@ const (
 	pluginViewList  = "list"
 	pluginViewText  = "text"
 	pluginViewRaw   = "raw"
+	pluginViewAudio = "audio" // 播放器：{tracks:[{name,artist,url,cover}],list}
+	pluginViewHTML  = "html"  // 插件自带 HTML，仅信任本地插件
 
 	pluginTimeout = 20 * time.Second
 	pluginMaxOut  = 4 << 20
@@ -47,6 +49,7 @@ type pluginManifest struct {
 	Entry          string         `json:"entry"`
 	Fields         []Field        `json:"fields"`
 	DefaultOptions map[string]any `json:"defaultOptions"`
+	SettingsHTML   string         `json:"settingsHtml"`
 }
 
 type pluginWidget struct {
@@ -316,6 +319,7 @@ func (p *pluginWidget) Preset() Preset {
 		DefaultTTL:     p.manifest.Refresh,
 		Fields:         fields,
 		DefaultOptions: opts,
+		SettingsHTML:   p.manifest.SettingsHTML,
 	}
 }
 
@@ -377,7 +381,7 @@ func (p *pluginWidget) Fetch(ctx context.Context, opt map[string]any) (any, erro
 	}
 	view, _ := data["view"].(string)
 	switch view {
-	case pluginViewKV, pluginViewChart, pluginViewTable, pluginViewList, pluginViewText, pluginViewRaw:
+	case pluginViewKV, pluginViewChart, pluginViewTable, pluginViewList, pluginViewText, pluginViewRaw, pluginViewAudio, pluginViewHTML:
 	default:
 		view = inferPluginView(data)
 	}

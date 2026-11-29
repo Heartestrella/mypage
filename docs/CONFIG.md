@@ -43,6 +43,7 @@ widgets:
 | `custom` | 任意 JSON 接口 + GJSON 取值 | `url` `method` `headers` `body` `fields` `refresh` |
 | `chart` | 任意 JSON 接口 → 多序列面积 / 折线 / 柱状图 | `url` `method` `headers` `body` `series`:[{name,path,color}] `labelsPath` `kind` `unit` `max` `refresh` |
 | `bookmarks` | 分组导航（纯前端渲染） | `links`:[{group,title,url,icon}] `columns` |
+| `plugin-music` | 网易云歌单播放器（自带插件） | `playlist` `adapter`(meting/ncm) `api` `cookie` `level` `limit` `list` `refresh` |
 
 ### 导航书签的图标
 
@@ -55,6 +56,29 @@ widgets:
 | 图片地址 | `https://…`、`//…`、`/local.png`、`data:image/…`，按 `<img>` 渲染，加载失败退回首字母 |
 
 `url` 不写协议也能用（`github.com` 会按 `https://` 处理），favicon 就是从补全后的域名推导的。
+
+### 音乐组件
+
+`plugins/music.py` 是自带的播放器插件，装好后在「添加组件」里选「网易云歌单」：
+
+```yaml
+widgets:
+  - id: music
+    type: plugin-music
+    title: 网易云歌单
+    size: large
+    options:
+      playlist: "https://music.163.com/#/playlist?id=24381616"
+      adapter: meting            # meting：公共接口免登录；ncm：自建 NeteaseCloudMusicApi
+      api: "https://api.injahow.cn/meting/"
+      cookie: ""                 # ncm 模式填 MUSIC_U=...
+      level: standard            # standard / higher / exhigh
+      limit: 50
+      list: true
+      refresh: 3600
+```
+
+播放、切歌、进度条都在前端完成，刷新卡片不会打断正在播的曲目；没有封面的曲目显示音符占位。VIP / 版权曲目接口不给 `url`，会被过滤掉并在卡片底部提示。
 
 ### 界面动效
 

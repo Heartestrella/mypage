@@ -9,7 +9,7 @@ export default {
 
   async run(ctx) {
     return {
-      view: 'kv',            // kv | chart | table | list | text | raw
+      view: 'kv',            // kv | chart | table | list | text | audio | html | raw
       values: [
         { label: '版本', value: ctx.env.language },
       ],
@@ -40,7 +40,31 @@ export default {
 - `view: 'table'`：`columns`、`rows`
 - `view: 'list'`：`items: [{ title, meta, url }]`
 - `view: 'text'`：`text`
-- 不传 `view` 时按 `values` / `series` / `rows` / `items` / `text` 自动判断。
+- `view: 'audio'`：`tracks: [{ name, artist, url, cover }]`、`list`（是否显示歌单）、`hint`
+- `view: 'html'`：`html`，原样插入卡片，只有自己写的插件才用
+- 不传 `view` 时按 `values` / `series` / `rows` / `items` / `tracks` / `html` / `text` 自动判断。
+
+## 插件自己的设置项
+
+插件可以声明 `settings`，首页会把它们渲染进「编辑组件」表单，值直接写进 `widget.options`：
+
+```js
+export default {
+  id: 'music',
+  name: '网易云歌单',
+  settings: [
+    { key: 'playlist', label: '歌单链接 / ID', type: 'text', placeholder: 'https://music.163.com/#/playlist?id=24381616' },
+    { key: 'adapter', label: '接口', type: 'select', default: 'meting', options: [{ value: 'meting', label: 'Meting' }] },
+    { key: 'list', label: '显示歌单', type: 'switch', default: true },
+  ],
+  settingsHtml: '<p class="css-hint">需要说明时写在这里</p>',
+  async run(ctx) { /* ctx.options.playlist ... */ },
+};
+```
+
+字段类型和内置组件一致：`text` / `number` / `textarea` / `select` / `switch` / `list`。改插件地址或脚本内容后，设置面板会重新读取一遍声明。
+
+现成例子：`music.js`，填歌单 ID 就能播；浏览器直连接口要求对方允许 CORS，私密歌单建议用 Go 版。
 
 ## 边界
 

@@ -401,6 +401,7 @@
 
     if (preset?.clientOnly) {
       body.innerHTML = renderByType(w, null);
+      bindPlayers(body);
       setDot(dot, 'ok');
       state.updatedAt = Date.now();
       refreshStatus(false);
@@ -413,6 +414,7 @@
       const res = await api(`/api/widgets/${encodeURIComponent(w.id)}${q}`);
       if (!res.ok) throw new Error(res.error || '获取数据失败');
       body.innerHTML = renderByType(w, res.data);
+      bindPlayers(body);
       setDot(dot, 'ok');
     } catch (err) {
       body.innerHTML = `<div class="error-box"><span>⚠</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
@@ -797,9 +799,9 @@
 
   function renderPlugin(d) {
     if (!d) return '';
-    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw'].includes(d.view)
+    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html'].includes(d.view)
       ? d.view
-      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.text ? 'text' : 'raw');
+      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : d.html ? 'html' : d.text ? 'text' : 'raw');
     const foot = pluginFoot(d);
     if (view === 'kv') {
       let vals = Array.isArray(d.values) ? d.values : [];
@@ -858,6 +860,8 @@
           }).join('')}
         </div>${foot}`;
     }
+    if (view === 'audio') return renderAudio(d) + foot;
+    if (view === 'html') return `<div class="plugin-html">${d.html || ''}</div>${foot}`;
     if (view === 'text') return `<pre class="plugin-text">${esc(d.text || '')}</pre>${foot}`;
     return `<pre class="plugin-raw">${esc(JSON.stringify(d, null, 2))}</pre>${foot}`;
   }
@@ -1006,6 +1010,189 @@
       }
     });
     mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  // =========================================================
+  // 播放器（插件 view: audio）
+  // =========================================================
+  const players = new Map(); // cardId -> { tracks, index, audio, el, bound }
+
+  function fmtClock(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function renderAudio(d) {
+    const tracks = (Array.isArray(d?.tracks) ? d.tracks : []).filter((t) => t && t.url);
+    if (!tracks.length) {
+      const why = d?.hint ? `：${esc(d.hint)}` : '，在设置里填歌单链接或 ID';
+      return `<div class="empty">没有可播放的曲目${why}</div>`;
+    }
+    const first = tracks[0];
+    const list = d.list === false ? '' : `
+      <ol class="pl-list" data-pl-list>
+        ${tracks.map((t, i) => `
+          <li class="pl-track${i === 0 ? ' active' : ''}" data-pl-track="${i}" role="button" tabindex="0"
+              data-url="${esc(t.url)}" data-name="${esc(t.name || '')}"
+              data-artist="${esc(t.artist || '')}" data-cover="${esc(t.cover || '')}">
+            <span class="pl-idx">${i + 1}</span>
+            <span class="pl-name-cell">${esc(t.name || '未知曲目')}</span>
+            <span class="pl-artist-cell">${esc(t.artist || '')}</span>
+          </li>`).join('')}
+      </ol>`;
+    const art = first.cover
+      ? `<img data-pl-cover src="${esc(first.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+      : '<span class="pl-art-ph" data-pl-ph aria-hidden="true">♫</span>';
+    return `
+      <div class="player" data-player>
+        <div class="pl-art">${art}</div>
+        <div class="pl-main">
+          <div class="pl-top">
+            <div class="pl-now">
+              <div class="pl-name" data-pl-name>${esc(first.name || '未知曲目')}</div>
+              <div class="pl-artist" data-pl-artist>${esc(first.artist || '')}</div>
+            </div>
+            <div class="pl-ctrl">
+              <button type="button" class="pl-btn" data-pl-prev title="上一首" aria-label="上一首">⏮</button>
+              <button type="button" class="pl-btn play" data-pl-toggle title="播放" aria-label="播放">▶</button>
+              <button type="button" class="pl-btn" data-pl-next title="下一首" aria-label="下一首">⏭</button>
+            </div>
+          </div>
+          <div class="pl-bar" data-pl-seek><i data-pl-fill></i></div>
+          <div class="pl-times"><span data-pl-cur>00:00</span><span data-pl-dur>00:00</span></div>
+          ${list}
+        </div>
+      </div>`;
+  }
+
+  function bindPlayers(root) {
+    root.querySelectorAll('[data-player]').forEach((el) => {
+      const card = el.closest('.card');
+      const key = card?.dataset.id || 'player';
+      const tracks = [...el.querySelectorAll('[data-pl-track]')].map((li) => ({
+        url: li.dataset.url,
+        name: li.dataset.name,
+        artist: li.dataset.artist,
+        cover: li.dataset.cover,
+      }));
+      if (!tracks.length) return;
+
+      let st = players.get(key);
+      const same = st && st.tracks.length === tracks.length && st.tracks.every((t, i) => t.url === tracks[i].url);
+      if (!same) {
+        if (st) st.audio.pause();
+        st = { tracks, index: 0, audio: new Audio(), el: null, bound: false, playing: false };
+        st.audio.preload = 'metadata';
+        st.audio.volume = 0.85;
+        players.set(key, st);
+        loadTrack(st, 0, false);
+      }
+      st.el = el;
+      bindPlayerUi(st, el);
+      syncPlayer(st);
+    });
+  }
+
+  function loadTrack(st, index, autoplay) {
+    if (!st.tracks.length) return;
+    const i = ((index % st.tracks.length) + st.tracks.length) % st.tracks.length;
+    st.index = i;
+    const t = st.tracks[i];
+    st.audio.src = t.url;
+    syncPlayer(st);
+    syncProgress(st);
+    if (autoplay) {
+      st.audio.play().catch(() => showPlayerHint(st, '浏览器拦截了自动播放，点一下播放键'));
+    }
+  }
+
+  function togglePlayer(st) {
+    if (st.audio.paused) {
+      if (!st.audio.src) loadTrack(st, st.index, false);
+      st.audio.play().catch(() => showPlayerHint(st, '这个地址可能被版权或防盗链拦住了'));
+    } else {
+      st.audio.pause();
+    }
+  }
+
+  function showPlayerHint(st, msg) {
+    const box = st.el?.querySelector('[data-pl-artist]');
+    if (box) box.textContent = msg;
+  }
+
+  function syncPlayer(st) {
+    const el = st.el;
+    if (!el || !st.tracks.length) return;
+    const t = st.tracks[st.index] || st.tracks[0];
+    const name = el.querySelector('[data-pl-name]');
+    const artist = el.querySelector('[data-pl-artist]');
+    const btn = el.querySelector('[data-pl-toggle]');
+    if (name) name.textContent = t.name || '未知曲目';
+    if (artist) artist.textContent = t.artist || '';
+    const art = el.querySelector('.pl-art');
+    if (art && t.cover) {
+      let img = art.querySelector('img');
+      if (!img) {
+        art.innerHTML = '<img data-pl-cover alt="" loading="lazy" referrerpolicy="no-referrer">';
+        img = art.querySelector('img');
+      }
+      if (img.getAttribute('src') !== t.cover) img.src = t.cover;
+    }
+    if (btn) {
+      const playing = !st.audio.paused;
+      btn.textContent = playing ? '⏸' : '▶';
+      btn.title = playing ? '暂停' : '播放';
+    }
+    el.querySelectorAll('[data-pl-track]').forEach((li) => {
+      li.classList.toggle('active', Number(li.dataset.plTrack) === st.index);
+    });
+  }
+
+  function syncProgress(st) {
+    const el = st.el;
+    if (!el) return;
+    const dur = Number(st.audio.duration) || 0;
+    const cur = Number(st.audio.currentTime) || 0;
+    const fill = el.querySelector('[data-pl-fill]');
+    const curEl = el.querySelector('[data-pl-cur]');
+    const durEl = el.querySelector('[data-pl-dur]');
+    if (fill) fill.style.width = `${dur ? Math.min(100, (cur / dur) * 100) : 0}%`;
+    if (curEl) curEl.textContent = fmtClock(cur);
+    if (durEl) durEl.textContent = dur ? fmtClock(dur) : '--:--';
+  }
+
+  function bindPlayerUi(st, el) {
+    const audio = st.audio;
+    if (!st.bound) {
+      audio.addEventListener('timeupdate', () => syncProgress(st));
+      audio.addEventListener('loadedmetadata', () => { syncProgress(st); syncPlayer(st); });
+      audio.addEventListener('play', () => syncPlayer(st));
+      audio.addEventListener('pause', () => syncPlayer(st));
+      audio.addEventListener('ended', () => loadTrack(st, st.index + 1, true));
+      audio.addEventListener('error', () => showPlayerHint(st, '音频加载失败，可能被版权或防盗链拦住'));
+      st.bound = true;
+    }
+    const on = (sel, fn) => {
+      const node = el.querySelector(sel);
+      if (node) node.onclick = fn;
+    };
+    on('[data-pl-toggle]', () => togglePlayer(st));
+    on('[data-pl-prev]', () => loadTrack(st, st.index - 1, true));
+    on('[data-pl-next]', () => loadTrack(st, st.index + 1, true));
+    const seek = el.querySelector('[data-pl-seek]');
+    if (seek) {
+      seek.onclick = (e) => {
+        const r = seek.getBoundingClientRect();
+        if (!r.width || !audio.duration) return;
+        audio.currentTime = clamp((e.clientX - r.left) / r.width, 0, 1) * audio.duration;
+        syncProgress(st);
+      };
+    }
+    el.querySelectorAll('[data-pl-track]').forEach((li) => {
+      const go = () => loadTrack(st, Number(li.dataset.plTrack), true);
+      li.onclick = go;
+      li.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+    });
   }
 
   // =========================================================
@@ -1173,6 +1360,8 @@
     if (!w) return;
     if (!window.confirm(`删除组件「${w.title || w.id}」？`)) return;
     state.config.widgets = state.config.widgets.filter((x) => x.id !== id);
+    const pl = players.get(id);
+    if (pl) { pl.audio.pause(); players.delete(id); }
     // 先保存再重绘，避免新配置还没落盘就去拉组件数据导致 404
     await saveConfig({ silent: true });
     renderAll();
@@ -1221,6 +1410,7 @@
       <label class="field"><span>标题</span><input id="fTitle" type="text" value="${esc(existing?.title || preset.defaultTitle || preset.name)}"></label>
       <label class="field"><span>尺寸</span><select id="fSize">${sizeOptions(existing?.size || preset.defaultSize || 'medium')}</select></label>
       ${(preset.fields || []).map((f) => renderField(f, opts[f.key])).join('')}
+      ${preset.settingsHtml ? `<div class="plugin-settings-html">${preset.settingsHtml}</div>` : ''}
     `;
     $('#modalBody').innerHTML = html;
     $('#modalTitle').textContent = existing ? '编辑组件' : `添加 · ${preset.name}`;

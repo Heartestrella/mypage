@@ -49,6 +49,7 @@ type Preset struct {
 	DefaultSize    string         `json:"defaultSize"`
 	DefaultTTL     int            `json:"defaultTtl"`
 	ClientOnly     bool           `json:"clientOnly,omitempty"`
+	SettingsHTML   string         `json:"settingsHtml,omitempty"` // 插件自定义的设置区 HTML
 	Fields         []Field        `json:"fields"`
 	DefaultOptions map[string]any `json:"defaultOptions,omitempty"`
 }

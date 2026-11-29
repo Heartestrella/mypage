@@ -19,3 +19,4 @@
 
 # Cloudflare local state
 .wrangler/
+plugins/__pycache__/
