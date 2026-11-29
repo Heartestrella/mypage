@@ -20,6 +20,8 @@ Go 写的个人主页 / 导航 Dashboard：单二进制、前端零构建，天�
 
 Cloudflare 点按钮就能出站；GitHub Pages 需要 Fork 后在 `Settings → Pages` 选 `gh-pages` 分支（GitHub 没给一键开关）。细节见 [部署](docs/DEPLOY.md)。
 
+在线示例：<https://Heartestrella.github.io/mypage/>（Pages 主机名跟着账号大小写，注意大写 `H`）。
+
 **自托管 Go 版**
 
 ```bash

@@ -33,6 +33,12 @@ GitHub 没有官方的“一键部署”按钮，Pages 必须由仓库所有者�
 https://<你的用户名>.github.io/mypage/
 ```
 
+注意用户名大小写：本仓库所有者是 `Heartestrella`，Pages 的站点主机名按账号原始大小写注册，小写 `heartstrella.github.io` 会返回 `Site not found`，能打开的是：
+
+```text
+https://Heartestrella.github.io/mypage/
+```
+
 > 必须先启用 Pages 再跑 workflow。未启用时 `deploy-pages` 类 API 会报 `Resource not accessible by integration`；本项目改用“推 `gh-pages` 分支”的方式，只依赖 `GITHUB_TOKEN`，不需要 Pages API。
 
 ## 部署到自己的 Cloudflare 账号（CLI）

@@ -56,7 +56,7 @@ python3 -m http.server 8080 --directory static
 3. 站点地址通常是：
 
 ```text
-https://heartstrella.github.io/mypage/
+https://Heartestrella.github.io/mypage/
 ```
 
 第一次需要先在 Settings 里启用 Pages；workflow 本身不用 Pages API，只需要 `GITHUB_TOKEN` 写 `gh-pages` 分支。
