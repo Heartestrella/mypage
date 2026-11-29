@@ -1,11 +1,13 @@
 # go-homepage 配置文件，修改后重启或保存即可生效
 title: 我的主页
 subtitle: 欢迎回来
-theme: auto
+theme: light
 accent: ""
 font: sans
 fontCustom: ""
 fontSize: 14
+motion: full
+skin: nord
 columns: 4
 search:
     engine: bing

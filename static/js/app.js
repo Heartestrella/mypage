@@ -320,6 +320,7 @@
     fontCustom: '',
     fontSize: 14,
     motion: 'full',
+    skin: 'zcode',
     columns: 4,
     search: {
       engine: 'bing',
@@ -400,6 +401,7 @@
     const out = Object.assign(deepClone(DEFAULT_CONFIG), cfg || {});
     out.search = Object.assign(deepClone(DEFAULT_CONFIG.search), (cfg && cfg.search) || {});
     if (!['full', 'subtle', 'off'].includes(out.motion)) out.motion = 'full';
+    if (!['zcode', 'vercel', 'linear', 'github', 'catppuccin', 'nord'].includes(out.skin)) out.skin = 'zcode';
     const types = new Set(STATIC_PRESETS.map((p) => p.type));
     out.widgets = Array.isArray(cfg && cfg.widgets)
       ? cfg.widgets.filter((w) => w && types.has(w.type))
@@ -845,7 +847,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.2-static';
+      state.version = '0.3-static';
       applySavedCss();
       applyConfig();
       renderAll();
@@ -889,6 +891,7 @@
     applyAccent(c.accent);
     applyFont();
     applyTheme();
+    applySkin();
     applyMotion();
     buildSearchEngines();
     syncEditorFields();
@@ -939,6 +942,33 @@
     if (rt) rt.textContent = pref === 'auto' ? `auto · ${dark ? 'dark' : 'light'}` : pref;
     const meta = $('#cfgAccent');
     if (meta && !validHex(state.config?.accent)) meta.value = dark ? '#f5f5f5' : '#171717';
+  }
+
+
+  // ---------- 界面主题 ----------
+  const SKINS = [
+    { id: 'zcode', name: '默认', colors: ['#161616', '#2b2b2b', '#ffffff'] },
+    { id: 'vercel', name: '黑白', colors: ['#000000', '#0a0a0a', '#ededed'] },
+    { id: 'linear', name: '靛蓝', colors: ['#08090a', '#101113', '#5e6ad2'] },
+    { id: 'github', name: '代码', colors: ['#0d1117', '#161b22', '#2f81f7'] },
+    { id: 'catppuccin', name: '紫调', colors: ['#1e1e2e', '#313244', '#cba6f7'] },
+    { id: 'nord', name: '极地', colors: ['#2e3440', '#3b4252', '#88c0d0'] },
+  ];
+
+  function applySkin() {
+    const id = SKINS.some((s) => s.id === state.config?.skin) ? state.config.skin : 'zcode';
+    document.documentElement.dataset.skin = id;
+  }
+
+  function renderSkinGrid() {
+    const wrap = $('#skinGrid');
+    if (!wrap) return;
+    const cur = SKINS.some((s) => s.id === state.config?.skin) ? state.config.skin : 'zcode';
+    wrap.innerHTML = SKINS.map((s) => `
+      <button type="button" class="skin-item${s.id === cur ? ' active' : ''}" data-skin="${s.id}" title="${esc(s.name)}">
+        <span class="skin-swatch" aria-hidden="true">${s.colors.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
+        <span class="skin-name">${esc(s.name)}</span>
+      </button>`).join('');
   }
 
   function buildSearchEngines() {
@@ -2016,6 +2046,7 @@
     const accent = validHex(c.accent) ? c.accent : (document.documentElement.dataset.theme === 'dark' ? '#f5f5f5' : '#171717');
     $('#cfgAccent').value = accent;
     $('#cfgAccentText').value = validHex(c.accent) || '';
+    renderSkinGrid();
     $('#cfgMotion').value = ['full', 'subtle', 'off'].includes(c.motion) ? c.motion : 'full';
     $('#cfgColumns').value = c.columns || 4;
     $('#colsVal').textContent = c.columns || 4;
@@ -2604,6 +2635,15 @@
       state.config.theme = e.target.value;
       applyTheme();
       syncEditorFields();
+      persistSoon();
+    });
+
+    $('#skinGrid').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-skin]');
+      if (!btn) return;
+      state.config.skin = btn.dataset.skin;
+      applySkin();
+      renderSkinGrid();
       persistSoon();
     });
 

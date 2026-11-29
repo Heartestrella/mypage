@@ -8,6 +8,7 @@
 title: 我的主页            # 页面标题
 subtitle: 欢迎回来         # 副标题
 theme: auto               # auto | dark | light
+skin: zcode              # 界面主题：zcode | vercel | linear | github | catppuccin | nord
 accent: ""                # 强调色，留空跟随主题品牌色（深色白 / 浅色黑）
 font: sans                # sans | serif | kai | mono | rounded | custom
 fontCustom: ""            # font 为 custom 时生效，填 font-family 栈
@@ -162,6 +163,21 @@ widgets:
 - 整个响应就是数组时，`path` 可以留空。
 
 多条序列会按最短长度对齐；`labelsPath` 指向时间或分类数组，前端会自动把 ISO 时间缩成 `HH:MM`，并把刻度收成首 / 中 / 尾三个。
+
+## 界面主题
+
+「设置 → 外观 → 界面主题」提供 6 套配色，每套都带深色和浅色两版，跟随上面的主题设置切换；切换即时预览，保存后写入 `config.yaml` 的 `skin`：
+
+| `skin` | 名称 | 特征 |
+| --- | --- | --- |
+| `zcode` | 默认 | 中性灰阶，圆角较大 |
+| `vercel` | 黑白 | 纯黑 / 纯白，细边框，直角感 |
+| `linear` | 靛蓝 | 近黑底 + 靛蓝强调色 |
+| `github` | 代码 | GitHub 深色 / 浅色底，蓝色强调 |
+| `catppuccin` | 紫调 | 深紫灰底，淡紫强调 |
+| `nord` | 极地 | 蓝灰底，冰蓝强调 |
+
+主题只覆盖颜色、圆角和强调色变量，自定义 CSS 仍然优先生效；`accent` 留空时跟随所选主题的品牌色。想微调某套主题，在自定义 CSS 里针对 `html[data-skin="nord"]` 覆盖同名变量即可。
 
 ## 字体与字号
 

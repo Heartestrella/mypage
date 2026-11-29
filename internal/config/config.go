@@ -56,6 +56,7 @@ type Config struct {
 	FontCustom string   `yaml:"fontCustom" json:"fontCustom"` // 自定义 font-family 栈
 	FontSize   int      `yaml:"fontSize" json:"fontSize"`     // 基础字号 12~18
 	Motion     string   `yaml:"motion" json:"motion"`         // full | subtle | off，界面动效
+	Skin       string   `yaml:"skin" json:"skin"`             // zcode | vercel | linear | github | catppuccin | nord
 	Columns    int      `yaml:"columns" json:"columns"`
 	Search     Search   `yaml:"search" json:"search"`
 	Widgets    []Widget `yaml:"widgets" json:"widgets"`
@@ -71,6 +72,7 @@ func Default() *Config {
 		Font:     "sans",
 		FontSize: 14,
 		Motion:   "full",
+		Skin:     "zcode",
 		Columns:  4,
 		Search: Search{
 			Engine: "bing",

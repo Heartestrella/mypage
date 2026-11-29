@@ -1606,3 +1606,218 @@ a { color: inherit; text-decoration: none; }
 .pa-btn.danger:hover { border-color: #d9534f; color: #d9534f; }
 .plugin-list-acts { display: inline-flex; gap: 4px; margin-left: 8px; }
 .card-body.busy { opacity: 0.55; pointer-events: none; }
+
+/* =========================================================
+   界面主题（参考成熟设计体系的配色与圆角）
+   ========================================================= */
+html[data-skin="vercel"] {
+  --radius-xl: 10px; --radius-lg: 8px; --radius-md: 6px; --radius-dialog: 14px;
+  --color-background: #000; --color-background-alt: #0a0a0a; --color-header: #0a0a0a;
+  --color-panel: #0a0a0a; --color-sidebar: #000; --color-card: #0a0a0a;
+  --color-surface: rgba(255,255,255,.06); --color-surface-hover: rgba(255,255,255,.10);
+  --color-menu: #111; --color-menu-hover: #1a1a1a; --color-popover: #0a0a0a; --color-popover-header: #111;
+  --color-input: #0a0a0a; --color-hover: rgba(255,255,255,.06); --color-selected: rgba(255,255,255,.10);
+  --color-border: #1f1f1f; --color-border-hover: #333;
+  --color-foreground: #ededed; --color-foreground-subtle: #a1a1a1; --color-foreground-subtlest: #666;
+  --color-brand: #ededed; --color-primary: #fff; --color-primary-foreground: #000;
+  --color-secondary: #1a1a1a; --color-tag: #1a1a1a; --color-toast: #111;
+  --color-tab: #0a0a0a; --color-tab-active: #000; --color-tab-border: #1f1f1f;
+}
+html[data-skin="vercel"][data-theme="light"] {
+  --color-background: #fff; --color-background-alt: #fafafa; --color-header: #fff;
+  --color-panel: #fff; --color-sidebar: #fafafa; --color-card: #fff;
+  --color-surface: #f2f2f2; --color-surface-hover: #ececec; --color-menu: #fff; --color-menu-hover: #f2f2f2;
+  --color-popover: #fff; --color-popover-header: #fafafa; --color-input: #fff;
+  --color-hover: #f2f2f2; --color-selected: #ececec;
+  --color-border: #eaeaea; --color-border-hover: #d4d4d4;
+  --color-foreground: #000; --color-foreground-subtle: #666; --color-foreground-subtlest: #999;
+  --color-brand: #000; --color-primary: #000; --color-primary-foreground: #fff;
+  --color-secondary: #f2f2f2; --color-tag: #f2f2f2; --color-toast: #fff;
+  --color-tab: #fafafa; --color-tab-active: #fff; --color-tab-border: #eaeaea;
+}
+
+html[data-skin="linear"] {
+  --radius-xl: 10px; --radius-lg: 8px; --radius-md: 6px; --radius-dialog: 14px;
+  --color-background: #08090a; --color-background-alt: #0f1011; --color-header: #0f1011;
+  --color-panel: #101113; --color-sidebar: #08090a; --color-card: #101113;
+  --color-surface: rgba(255,255,255,.04); --color-surface-hover: rgba(255,255,255,.07);
+  --color-menu: #141519; --color-menu-hover: #1b1c21; --color-popover: #101113; --color-popover-header: #141519;
+  --color-input: #101113; --color-hover: rgba(255,255,255,.05); --color-selected: rgba(255,255,255,.08);
+  --color-border: rgba(255,255,255,.08); --color-border-hover: rgba(255,255,255,.16);
+  --color-foreground: #f7f8f8; --color-foreground-subtle: #8a8f98; --color-foreground-subtlest: #62666d;
+  --color-brand: #5e6ad2; --color-primary: #5e6ad2; --color-primary-foreground: #fff;
+  --color-secondary: #1b1c21; --color-tag: #1b1c21; --color-toast: #141519;
+  --color-tab: #0f1011; --color-tab-active: #08090a; --color-tab-border: rgba(255,255,255,.08);
+  --color-chart-1: #5e6ad2; --color-chart-2: #4cb782; --color-chart-3: #a78bfa; --color-chart-4: #f2994a;
+}
+html[data-skin="linear"][data-theme="light"] {
+  --color-background: #fff; --color-background-alt: #f7f8f8; --color-header: #fff;
+  --color-panel: #fff; --color-sidebar: #f7f8f8; --color-card: #fff;
+  --color-surface: #f3f4f6; --color-surface-hover: #eceef1; --color-menu: #fff; --color-menu-hover: #f3f4f6;
+  --color-popover: #fff; --color-popover-header: #f7f8f8; --color-input: #fff;
+  --color-hover: #f3f4f6; --color-selected: #eceef1;
+  --color-border: #e4e5e8; --color-border-hover: #d0d2d6;
+  --color-foreground: #282a30; --color-foreground-subtle: #6b6f76; --color-foreground-subtlest: #9b9ea4;
+  --color-brand: #5e6ad2; --color-primary: #5e6ad2; --color-primary-foreground: #fff;
+  --color-secondary: #f3f4f6; --color-tag: #f3f4f6; --color-toast: #fff;
+  --color-tab: #f7f8f8; --color-tab-active: #fff; --color-tab-border: #e4e5e8;
+}
+
+html[data-skin="github"] {
+  --radius-xl: 10px; --radius-lg: 8px; --radius-md: 6px; --radius-dialog: 14px;
+  --color-background: #0d1117; --color-background-alt: #010409; --color-header: #161b22;
+  --color-panel: #161b22; --color-sidebar: #0d1117; --color-card: #161b22;
+  --color-surface: #21262d; --color-surface-hover: #30363d;
+  --color-menu: #161b22; --color-menu-hover: #21262d; --color-popover: #161b22; --color-popover-header: #0d1117;
+  --color-input: #0d1117; --color-hover: #21262d; --color-selected: #30363d;
+  --color-border: #30363d; --color-border-hover: #8b949e;
+  --color-foreground: #e6edf3; --color-foreground-subtle: #8b949e; --color-foreground-subtlest: #6e7681;
+  --color-brand: #2f81f7; --color-primary: #2f81f7; --color-primary-foreground: #fff;
+  --color-secondary: #21262d; --color-tag: #21262d; --color-toast: #161b22;
+  --color-tab: #0d1117; --color-tab-active: #161b22; --color-tab-border: #30363d;
+  --color-chart-1: #58a6ff; --color-chart-2: #3fb950; --color-chart-3: #bc8cff; --color-chart-4: #f85149;
+}
+html[data-skin="github"][data-theme="light"] {
+  --color-background: #fff; --color-background-alt: #f6f8fa; --color-header: #f6f8fa;
+  --color-panel: #f6f8fa; --color-sidebar: #f6f8fa; --color-card: #fff;
+  --color-surface: #f6f8fa; --color-surface-hover: #eef1f4; --color-menu: #fff; --color-menu-hover: #f6f8fa;
+  --color-popover: #fff; --color-popover-header: #f6f8fa; --color-input: #fff;
+  --color-hover: #f6f8fa; --color-selected: #eef1f4;
+  --color-border: #d0d7de; --color-border-hover: #afb8c1;
+  --color-foreground: #1f2328; --color-foreground-subtle: #656d76; --color-foreground-subtlest: #8c959f;
+  --color-brand: #0969da; --color-primary: #1f883d; --color-primary-foreground: #fff;
+  --color-secondary: #f6f8fa; --color-tag: #f6f8fa; --color-toast: #fff;
+  --color-tab: #f6f8fa; --color-tab-active: #fff; --color-tab-border: #d0d7de;
+  --color-chart-1: #0969da; --color-chart-2: #1a7f37; --color-chart-3: #8250df; --color-chart-4: #cf222e;
+}
+
+html[data-skin="catppuccin"] {
+  --radius-xl: 12px; --radius-lg: 10px; --radius-md: 8px; --radius-dialog: 16px;
+  --color-background: #1e1e2e; --color-background-alt: #181825; --color-header: #181825;
+  --color-panel: #181825; --color-sidebar: #181825; --color-card: #313244;
+  --color-surface: #45475a; --color-surface-hover: #585b70;
+  --color-menu: #313244; --color-menu-hover: #45475a; --color-popover: #313244; --color-popover-header: #181825;
+  --color-input: #313244; --color-hover: #45475a; --color-selected: #585b70;
+  --color-border: #45475a; --color-border-hover: #585b70;
+  --color-foreground: #cdd6f4; --color-foreground-subtle: #a6adc8; --color-foreground-subtlest: #7f849c;
+  --color-brand: #cba6f7; --color-primary: #cba6f7; --color-primary-foreground: #1e1e2e;
+  --color-secondary: #45475a; --color-tag: #45475a; --color-toast: #313244;
+  --color-tab: #181825; --color-tab-active: #1e1e2e; --color-tab-border: #45475a;
+  --color-success: #a6e3a1; --color-warning: #f9e2af; --color-destructive: #f38ba8; --color-info: #89b4fa;
+  --color-chart-1: #89b4fa; --color-chart-2: #a6e3a1; --color-chart-3: #cba6f7; --color-chart-4: #f38ba8;
+}
+html[data-skin="catppuccin"][data-theme="light"] {
+  --color-background: #eff1f5; --color-background-alt: #e6e9ef; --color-header: #e6e9ef;
+  --color-panel: #e6e9ef; --color-sidebar: #e6e9ef; --color-card: #fff;
+  --color-surface: #ccd0da; --color-surface-hover: #bcc0cc;
+  --color-menu: #fff; --color-menu-hover: #e6e9ef; --color-popover: #fff; --color-popover-header: #e6e9ef;
+  --color-input: #fff; --color-hover: #e6e9ef; --color-selected: #ccd0da;
+  --color-border: #ccd0da; --color-border-hover: #bcc0cc;
+  --color-foreground: #4c4f69; --color-foreground-subtle: #6c6f85; --color-foreground-subtlest: #8c8fa1;
+  --color-brand: #8839ef; --color-primary: #8839ef; --color-primary-foreground: #fff;
+  --color-secondary: #e6e9ef; --color-tag: #e6e9ef; --color-toast: #fff;
+  --color-tab: #e6e9ef; --color-tab-active: #eff1f5; --color-tab-border: #ccd0da;
+}
+
+html[data-skin="nord"] {
+  --radius-xl: 10px; --radius-lg: 8px; --radius-md: 6px; --radius-dialog: 14px;
+  --color-background: #2e3440; --color-background-alt: #292e39; --color-header: #3b4252;
+  --color-panel: #3b4252; --color-sidebar: #2e3440; --color-card: #3b4252;
+  --color-surface: #434c5e; --color-surface-hover: #4c566a;
+  --color-menu: #3b4252; --color-menu-hover: #434c5e; --color-popover: #3b4252; --color-popover-header: #2e3440;
+  --color-input: #3b4252; --color-hover: #434c5e; --color-selected: #4c566a;
+  --color-border: #4c566a; --color-border-hover: #616e88;
+  --color-foreground: #eceff4; --color-foreground-subtle: #d8dee9; --color-foreground-subtlest: #81a1c1;
+  --color-brand: #88c0d0; --color-primary: #88c0d0; --color-primary-foreground: #2e3440;
+  --color-secondary: #434c5e; --color-tag: #434c5e; --color-toast: #3b4252;
+  --color-tab: #2e3440; --color-tab-active: #3b4252; --color-tab-border: #4c566a;
+  --color-chart-1: #88c0d0; --color-chart-2: #a3be8c; --color-chart-3: #b48ead; --color-chart-4: #bf616a;
+}
+html[data-skin="nord"][data-theme="light"] {
+  --color-background: #eceff4; --color-background-alt: #e5e9f0; --color-header: #e5e9f0;
+  --color-panel: #e5e9f0; --color-sidebar: #e5e9f0; --color-card: #fff;
+  --color-surface: #e5e9f0; --color-surface-hover: #d8dee9;
+  --color-menu: #fff; --color-menu-hover: #e5e9f0; --color-popover: #fff; --color-popover-header: #e5e9f0;
+  --color-input: #fff; --color-hover: #e5e9f0; --color-selected: #d8dee9;
+  --color-border: #d8dee9; --color-border-hover: #c2cad8;
+  --color-foreground: #2e3440; --color-foreground-subtle: #4c566a; --color-foreground-subtlest: #7b88a1;
+  --color-brand: #5e81ac; --color-primary: #5e81ac; --color-primary-foreground: #fff;
+  --color-secondary: #e5e9f0; --color-tag: #e5e9f0; --color-toast: #fff;
+  --color-tab: #e5e9f0; --color-tab-active: #eceff4; --color-tab-border: #d8dee9;
+}
+
+/* 主题选择器 */
+.skin-field { gap: 8px; }
+.skin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.skin-item {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  padding: 6px; border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+  background: var(--color-card); cursor: pointer; color: var(--color-foreground-subtle);
+  transition: border-color 140ms ease, transform 140ms ease, color 140ms ease;
+}
+.skin-item:hover { border-color: var(--color-border-hover); color: var(--color-foreground); transform: translateY(-1px); }
+.skin-item.active { border-color: var(--color-brand); color: var(--color-foreground); box-shadow: 0 0 0 1px var(--color-brand); }
+.skin-swatch { display: flex; height: 24px; border-radius: 4px; overflow: hidden; border: 1px solid var(--color-border); }
+.skin-swatch i { flex: 1; }
+.skin-name { font-size: var(--text-ui-xs); text-align: center; }
+@media (max-width: 560px) { .skin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* =========================================================
+   动效增强
+   ========================================================= */
+@media (prefers-reduced-motion: no-preference) {
+  body, .card, .editor, .modal-card, .btn, .mini-btn, .field input, .field select, .field textarea {
+    transition: background-color 240ms ease, color 240ms ease, border-color 240ms ease, box-shadow 240ms ease;
+  }
+  [data-motion="full"] .card { transition: transform 180ms var(--motion-ease), box-shadow 180ms ease, border-color 180ms ease; }
+  [data-motion="full"] .card:hover {
+    transform: translateY(-2px);
+    border-color: var(--color-border-hover);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .16);
+  }
+  [data-motion="full"] .card:active { transform: translateY(0) scale(0.996); }
+  [data-motion="full"] .btn:active,
+  [data-motion="full"] .mini-btn:active,
+  [data-motion="full"] .pa-btn:active,
+  [data-motion="full"] .pl-btn:active,
+  [data-motion="full"] .skin-item:active { transform: scale(0.95); }
+  [data-motion="full"] .plugin-list-item { transition: background 140ms ease, transform 140ms ease; }
+  [data-motion="full"] .plugin-list-item:hover { transform: translateX(2px); }
+  [data-motion="full"] .kv { transition: background 140ms ease; }
+  [data-motion="full"] .kv:hover { background: var(--color-surface); }
+  [data-motion="full"] .search input,
+  [data-motion="full"] .field input,
+  [data-motion="full"] .field select { transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease; }
+  [data-motion="full"] .search input:focus,
+  [data-motion="full"] .field input:focus,
+  [data-motion="full"] .field select:focus {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+    border-color: var(--accent);
+  }
+  [data-motion="full"] .rail-item { transition: background 140ms ease, color 140ms ease; }
+  [data-motion="full"] .rail-item:hover { background: var(--color-surface); }
+  [data-motion="full"] .tabs .tab { transition: color 140ms ease, background 140ms ease; }
+  [data-motion="full"] body {
+    background-image:
+      radial-gradient(46vmax 46vmax at 8% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
+      radial-gradient(52vmax 52vmax at 96% 100%, color-mix(in srgb, var(--color-chart-2) 5%, transparent), transparent 64%);
+    background-size: 150% 150%, 170% 170%;
+    background-position: 0% 0%, 100% 100%;
+    background-attachment: fixed;
+    animation: motion-drift 30s ease-in-out infinite alternate;
+  }
+  @keyframes motion-drift {
+    from { background-position: 0% 0%, 100% 100%; }
+    to { background-position: 18% 10%, 82% 88%; }
+  }
+  @keyframes motion-dot {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-success) 45%, transparent); }
+    50% { box-shadow: 0 0 0 4px transparent; }
+  }
+  [data-motion="full"] .dot.ok { animation: motion-dot 2.6s ease-out infinite; }
+  @keyframes motion-toast-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+  .toast { animation: motion-toast-in 180ms var(--motion-ease) both; }
+  @keyframes motion-skeleton { 0% { opacity: .45; } 50% { opacity: .9; } 100% { opacity: .45; } }
+  .skeleton i { animation: motion-skeleton 1.4s ease-in-out infinite; }
+}
+[data-motion="subtle"] body::after { animation: none; }
