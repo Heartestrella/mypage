@@ -1,0 +1,9 @@
+name = "go-homepage-static"
+main = "./worker.js"
+compatibility_date = "2026-01-01"
+
+# 纯静态托管：页面本身不依赖 Worker 运行时，请求直接交给 Assets。
+[assets]
+directory = "./static"
+binding = "ASSETS"
+not_found_handling = "single-page-application"

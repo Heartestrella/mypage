@@ -28,10 +28,28 @@ go-homepage/
 ## 构建与测试
 
 ```bash
-go build -o go-homepage .
-go test ./...
-go vet ./...
+make build        # 注入版本号，输出 ./go-homepage
+make run          # 构建并启动
+make test vet fmt
+./go-homepage -version
 ```
+
+不加 `-ldflags` 也能 `go build`，只是 `/api/health` 里拿到的是默认版本号。CI 见 `.github/workflows/ci.yml`：`gofmt` 检查、`go vet`、`go build`、`go test`，外加一次 Docker 构建并对容器里的 `/api/health` 做冒烟。
+
+## 发布
+
+打 tag 即发布，不需要本地打包：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`release.yml` 会并行做三件事：编译 linux/amd64、linux/arm64、darwin/amd64、darwin/arm64、windows/amd64 五个平台（产物含 `plugins/` 与 `checksums.txt`）→ 建 GitHub Release → 推多架构镜像到 `ghcr.io/heartestrella/mypage`，标签为 `0.1.0`、`0.1`、`latest`。
+
+也可以在 Actions 页面手动运行 Release，输入 `v0.1.0`，它只负责创建标签，之后的流程与推送标签一致（避免同一版本跑两遍）。
+
+镜像默认是私有的，首次拉取前把 Packages 可见性改成 Public，或者 `docker login ghcr.io`。
 
 ## 运行参数
 

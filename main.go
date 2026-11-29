@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -25,8 +26,14 @@ func main() {
 		pluginsDir = flag.String("plugins", "./plugins", "Python 插件目录（不存在则跳过）")
 		pythonBin  = flag.String("python", "python3", "Python 解释器路径")
 		verbose    = flag.Bool("v", false, "输出调试日志")
+		showVer    = flag.Bool("version", false, "打印版本号后退出")
 	)
 	flag.Parse()
+
+	if *showVer {
+		fmt.Println("go-homepage", server.Version)
+		return
+	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 		Level: map[bool]slog.Level{true: slog.LevelDebug, false: slog.LevelInfo}[*verbose],

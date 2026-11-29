@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+.wrangler
+data
+docs
+static
+dist
+config.yaml
+*.log
+.DS_Store

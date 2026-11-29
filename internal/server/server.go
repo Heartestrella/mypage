@@ -19,8 +19,8 @@ import (
 	"go-homepage/web"
 )
 
-// Version 版本号
-const Version = "1.0.0"
+// Version 版本号，可由构建脚本通过 -ldflags "-X go-homepage/internal/server.Version=x.y.z" 覆盖
+var Version = "1.0.0"
 
 const maxBodySize = 2 << 20 // 2MB
 

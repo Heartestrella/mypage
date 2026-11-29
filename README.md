@@ -1,10 +1,38 @@
 # go-homepage
 
-一个用 Go 写的个人主页 / 导航 Dashboard：单二进制部署、前端零构建，支持天气、系统状态、Docker、RSS、自定义 API、图表和 Python 插件。
+Go 写的个人主页 / 导航 Dashboard：单二进制、前端零构建，天气、系统状态、Docker、RSS、自定义 API、图表、Python 插件。
 
 界面沿用 ZCode 设计系统：中性灰底、单色品牌、12/8/6px 圆角，靠边框和层级区分信息。
 
 ![预览](docs/preview.png)
+
+## 部署
+
+两种形态，先选一个：
+
+| 方式 | 需要什么 | 能力 |
+| --- | --- | --- |
+| **纯静态版**（Cloudflare Workers / GitHub Pages） | 一个 GitHub 账号，0 台服务器 | 书签、天气、任意 CORS API、图表、JS 插件；数据在浏览器里取，配置存 `localStorage` |
+| **自托管 Go 版** | 一台能跑容器的机器（NAS 就行） | 全部功能：CPU/内存/磁盘/网络/Docker/RSS、Python 插件、服务端缓存与密钥 |
+
+**一键部署纯静态版**
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Heartestrella/mypage/tree/cf-static)
+[![Deploy to GitHub Pages](https://img.shields.io/badge/Deploy-GitHub%20Pages-181717?logo=github&logoColor=white)](https://github.com/Heartestrella/mypage/fork)
+
+Cloudflare 点按钮就能出站；GitHub Pages 需要 Fork 后在 `Settings → Pages` 选 `gh-pages` 分支（GitHub 没给一键开关）。细节见 [部署](docs/DEPLOY.md)。
+
+**自托管 Go 版**
+
+```bash
+docker run -d --name homepage -p 8080:8080 \
+  -v "$PWD/data:/app/data" \
+  ghcr.io/heartestrella/mypage:latest
+```
+
+首次启动会自己生成 `config.yaml`。或者 `go build -o go-homepage . && ./go-homepage`，systemd / Nginx / compose 见 [开发与部署](docs/DEVELOPMENT.md)。
+
+静态版和本地版的差别：静态版没有服务端，取不到的接口（要密钥、无 CORS）就没法用，也不显示本机 CPU/磁盘；好处是零运维、免费、随时可弃。
 
 ## 特性
 
@@ -14,33 +42,15 @@
 - **可视化编辑**：增删组件、拖拽排序、调整尺寸；主题、强调色、字体、字号、自定义 CSS 均可在线修改。
 - **缓存与并发**：按 `refresh` 缓存，singleflight 合并请求，避免打爆上游。
 
-## 快速开始
-
-需要 Go 1.23+。
-
-```bash
-go build -o go-homepage .
-./go-homepage -addr :8080 -config config.yaml -data ./data -plugins ./plugins
-```
-
-打开 <http://localhost:8080>。首次启动会自动生成 `config.yaml`，并带 6 个示例组件。
-
 ## 文档
 
 | 文档 | 内容 |
 | --- | --- |
 | [配置与组件](docs/CONFIG.md) | 全局配置、组件参数、自定义 API、图表、字体、自定义 CSS |
 | [Python 插件](docs/PLUGINS.md) | 插件目录、元信息、stdin/stdout 协议、输出视图 |
-| [开发与部署](docs/DEVELOPMENT.md) | 目录结构、HTTP API、systemd / Docker / Nginx、设计说明 |
-
-## 部署
-
-```bash
-touch config.yaml
-docker compose up -d --build
-```
-
-也可以直接跑二进制，或参考 [开发与部署](docs/DEVELOPMENT.md) 里的 systemd / Nginx 配置。
+| [开发与部署](docs/DEVELOPMENT.md) | 目录结构、HTTP API、systemd / Docker / Nginx、发布流程 |
+| [纯静态版](docs/STATIC.md) | Cloudflare Workers / GitHub Pages，浏览器直连 API、JS 插件 |
+| [部署](docs/DEPLOY.md) | 一键部署按钮、Pages 设置、Cloudflare CLI、镜像与 Releases |
 
 ## 安全
 
