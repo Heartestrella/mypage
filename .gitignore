@@ -13,3 +13,6 @@
 *.log
 .idea/
 .vscode/
+
+# Node（Cloudflare Worker 部署依赖）
+/node_modules/

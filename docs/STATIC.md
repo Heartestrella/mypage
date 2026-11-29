@@ -63,9 +63,10 @@ https://heartstrella.github.io/mypage/
 
 ## Cloudflare Workers
 
+一键部署按钮和完整步骤见 [部署](DEPLOY.md)。
+
 ```bash
-cd worker
-npm install
+npm ci
 npx wrangler login
 npm run deploy
 ```
@@ -75,7 +76,7 @@ npm run deploy
 - `CLOUDFLARE_API_TOKEN`
 - `CLOUDFLARE_ACCOUNT_ID`
 
-首次 deploy 会输出 `*.workers.dev` 地址。`worker/wrangler.toml` 把 `../static` 作为静态资源目录；Worker 本身只做 GET/HEAD 转发。
+首次 deploy 会输出 `*.workers.dev` 地址。根目录 `wrangler.toml` 把 `./static` 作为静态资源目录，`worker.js` 只做 GET/HEAD 转发。
 
 ## 浏览器 API 的限制
 

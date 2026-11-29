@@ -32,9 +32,19 @@ go build -o go-homepage .
 | [配置与组件](docs/CONFIG.md) | 全局配置、组件参数、自定义 API、图表、字体、自定义 CSS |
 | [Python 插件](docs/PLUGINS.md) | 插件目录、元信息、stdin/stdout 协议、输出视图 |
 | [开发与部署](docs/DEVELOPMENT.md) | 目录结构、HTTP API、systemd / Docker / Nginx、设计说明 |
-| [纯静态版](docs/STATIC.md) | Cloudflare Workers / GitHub Pages，浏览器直连 API |
+| [纯静态版](docs/STATIC.md) | Cloudflare Workers / GitHub Pages，浏览器直连 API、JS 插件 |
+| [部署](docs/DEPLOY.md) | 一键部署按钮、Pages 设置、Cloudflare CLI 与 Secrets |
 
 ## 部署
+
+纯静态版可以一键发布，不需要 Go 环境：
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Heartestrella/mypage/tree/cf-static)
+[![Deploy to GitHub Pages](https://img.shields.io/badge/Deploy-GitHub%20Pages-181717?logo=github&logoColor=white)](https://github.com/Heartestrella/mypage/fork)
+
+GitHub Pages 需要先 Fork，再在 `Settings → Pages` 选 `gh-pages` 分支；步骤见 [部署](docs/DEPLOY.md)。
+
+Go 完整版仍然用 Docker：
 
 ```bash
 touch config.yaml
