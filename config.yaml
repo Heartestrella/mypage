@@ -7,7 +7,7 @@ font: sans
 fontCustom: ""
 fontSize: 14
 motion: full
-skin: nord
+skin: zcode
 columns: 4
 search:
     engine: bing
