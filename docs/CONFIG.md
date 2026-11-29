@@ -12,6 +12,7 @@ accent: ""                # 强调色，留空跟随主题品牌色（深色白 
 font: sans                # sans | serif | kai | mono | rounded | custom
 fontCustom: ""            # font 为 custom 时生效，填 font-family 栈
 fontSize: 14              # 基础字号 12~18，全站字号标度跟着缩放
+motion: full              # 界面动效 full | subtle | off
 columns: 4                # 每行列数（移动端自动降为 1~2 列）
 
 search:
@@ -42,6 +43,28 @@ widgets:
 | `custom` | 任意 JSON 接口 + GJSON 取值 | `url` `method` `headers` `body` `fields` `refresh` |
 | `chart` | 任意 JSON 接口 → 多序列面积 / 折线 / 柱状图 | `url` `method` `headers` `body` `series`:[{name,path,color}] `labelsPath` `kind` `unit` `max` `refresh` |
 | `bookmarks` | 分组导航（纯前端渲染） | `links`:[{group,title,url,icon}] `columns` |
+
+### 导航书签的图标
+
+`links[].icon` 有三种写法，按顺序判断：
+
+| 写法 | 效果 |
+| --- | --- |
+| 留空 | 自动取站点 favicon：先请求 `https://<域名>/favicon.ico`，失败后退到 DuckDuckGo 图标服务，再失败显示首字母色块 |
+| Emoji / 文字 | 直接当图标渲染，例如 `🐙`、`NAS` |
+| 图片地址 | `https://…`、`//…`、`/local.png`、`data:image/…`，按 `<img>` 渲染，加载失败退回首字母 |
+
+`url` 不写协议也能用（`github.com` 会按 `https://` 处理），favicon 就是从补全后的域名推导的。
+
+### 界面动效
+
+`motion` 控制切换 tab、拉起设置面板、弹窗、卡片入场的动画：
+
+- `full`（默认）：位移 + 淡入，卡片按顺序错开 28ms；
+- `subtle`：只淡入，去掉位移和缩放，弱机器更稳；
+- `off`：动画和过渡全部关闭。
+
+系统开了「减少动态效果」（`prefers-reduced-motion`）时，无论配置如何都会自动关闭位移类动画。
 
 `system` 的曲线来自后台每 5 秒一次的采样，保留 120 个点（约 10 分钟）。历史随组件缓存一起返回，因此最多比实时值滞后一个 `refresh` 周期；服务重启后曲线从空开始重新积累。
 

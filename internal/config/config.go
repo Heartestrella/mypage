@@ -55,6 +55,7 @@ type Config struct {
 	Font       string   `yaml:"font" json:"font"`             // sans | serif | kai | mono | rounded | custom
 	FontCustom string   `yaml:"fontCustom" json:"fontCustom"` // 自定义 font-family 栈
 	FontSize   int      `yaml:"fontSize" json:"fontSize"`     // 基础字号 12~18
+	Motion     string   `yaml:"motion" json:"motion"`         // full | subtle | off，界面动效
 	Columns    int      `yaml:"columns" json:"columns"`
 	Search     Search   `yaml:"search" json:"search"`
 	Widgets    []Widget `yaml:"widgets" json:"widgets"`
@@ -69,6 +70,7 @@ func Default() *Config {
 		Accent:   "",
 		Font:     "sans",
 		FontSize: 14,
+		Motion:   "full",
 		Columns:  4,
 		Search: Search{
 			Engine: "bing",
@@ -84,12 +86,12 @@ func Default() *Config {
 				ID: "bookmarks", Type: "bookmarks", Title: "常用导航", Size: SizeLarge,
 				Options: map[string]any{
 					"links": []any{
-						map[string]any{"group": "开发", "title": "GitHub", "url": "https://github.com", "icon": "🐙"},
-						map[string]any{"group": "开发", "title": "Go", "url": "https://go.dev", "icon": "🦫"},
-						map[string]any{"group": "开发", "title": "Docker Hub", "url": "https://hub.docker.com", "icon": "🐳"},
-						map[string]any{"group": "工具", "title": "知乎", "url": "https://www.zhihu.com", "icon": "📖"},
-						map[string]any{"group": "工具", "title": "Bilibili", "url": "https://www.bilibili.com", "icon": "📺"},
-						map[string]any{"group": "工具", "title": "YouTube", "url": "https://www.youtube.com", "icon": "▶️"},
+						map[string]any{"group": "开发", "title": "GitHub", "url": "https://github.com"},
+						map[string]any{"group": "开发", "title": "Go", "url": "https://go.dev"},
+						map[string]any{"group": "开发", "title": "Docker Hub", "url": "https://hub.docker.com"},
+						map[string]any{"group": "工具", "title": "知乎", "url": "https://www.zhihu.com"},
+						map[string]any{"group": "工具", "title": "Bilibili", "url": "https://www.bilibili.com"},
+						map[string]any{"group": "工具", "title": "YouTube", "url": "https://www.youtube.com"},
 					},
 				},
 			},
@@ -197,6 +199,11 @@ func (c *Config) Normalize() {
 	}
 	if c.FontSize > 18 {
 		c.FontSize = 18
+	}
+	switch c.Motion {
+	case "full", "subtle", "off":
+	default:
+		c.Motion = "full"
 	}
 	if c.Columns < 1 {
 		c.Columns = 4

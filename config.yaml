@@ -30,27 +30,21 @@ widgets:
       options:
         links:
             - group: 开发
-              icon: "\U0001F419"
               title: GitHub
               url: https://github.com
             - group: 开发
-              icon: "\U0001F9AB"
               title: Go
               url: https://go.dev
             - group: 开发
-              icon: "\U0001F433"
               title: Docker Hub
               url: https://hub.docker.com
             - group: 工具
-              icon: "\U0001F4D6"
               title: 知乎
               url: https://www.zhihu.com
             - group: 工具
-              icon: "\U0001F4FA"
               title: Bilibili
               url: https://www.bilibili.com
             - group: 工具
-              icon: ▶️
               title: YouTube
               url: https://www.youtube.com
     - id: weather

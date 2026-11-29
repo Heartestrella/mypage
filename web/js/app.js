@@ -203,6 +203,7 @@
     applyAccent(c.accent);
     applyFont();
     applyTheme();
+    applyMotion();
     buildSearchEngines();
     syncEditorFields();
     updateGridCols();
@@ -234,6 +235,11 @@
     root.style.setProperty('--font-sans', stack);
     const size = clamp(Number(c.fontSize) || 14, 12, 18);
     root.style.setProperty('--ui-font-size', `${size}px`);
+  }
+
+  function applyMotion() {
+    const mode = ['full', 'subtle', 'off'].includes(state.config?.motion) ? state.config.motion : 'full';
+    document.documentElement.dataset.motion = mode;
   }
 
   function applyTheme() {
@@ -354,6 +360,7 @@
   function buildCard(w) {
     const el = document.createElement('section');
     el.className = `card size-${w.size || 'medium'}`;
+    el.style.setProperty('--card-i', String(state.config?.widgets?.indexOf(w) ?? 0));
     el.dataset.id = w.id;
     el.dataset.type = w.type;
     el.innerHTML = `
@@ -892,23 +899,83 @@
           <div class="bm-group">
             <div class="bm-group-name">${esc(g)}</div>
             <div class="bm-links" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">
-              ${items.map((l) => `
-                <a class="bm" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}">
-                  <span class="bm-ico">${iconHtml(l.icon)}</span>
-                  <span class="bm-title">${esc(l.title || l.url)}</span>
-                </a>`).join('')}
+              ${items.map((l) => {
+                const href = normalizeUrl(l.url);
+                return `
+                <a class="bm" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}">
+                  <span class="bm-ico">${iconHtml(l.icon, l)}</span>
+                  <span class="bm-title">${esc(l.title || hostOf(href) || href)}</span>
+                </a>`;
+              }).join('')}
             </div>
           </div>`).join('')}
       </div>`;
   }
 
-  function iconHtml(icon) {
-    if (!icon) return '🔗';
-    if (/^(https?:)?\/\//.test(icon) || icon.startsWith('/')) {
-      return `<img src="${esc(icon)}" alt="" loading="lazy">`;
-    }
-    return esc(icon);
+  // 链接没写协议时补 https://，否则 favicon 推导和跳转都会失效
+  function normalizeUrl(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//')) return raw;
+    return `https://${raw.replace(/^\/+/, '')}`;
   }
+
+  function hostOf(url) {
+    try {
+      const u = new URL(normalizeUrl(url));
+      return u.hostname || '';
+    } catch {
+      return '';
+    }
+  }
+
+  // 图标优先级：手填图片地址 > 手填 Emoji/文字 > 站点 favicon > 首字母色块
+  function iconHtml(icon, link) {
+    const raw = String(icon || '').trim();
+    const letter = esc(letterOf(link));
+    if (raw && isImageIcon(raw)) {
+      return `<img class="bm-fav" src="${esc(raw)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-letter="${letter}">`;
+    }
+    if (raw) return `<span class="bm-emoji">${esc(raw)}</span>`;
+
+    const host = hostOf(link?.url);
+    if (!host) return `<span class="bm-letter">${letter}</span>`;
+
+    const bare = host.replace(/^www\./, '');
+    // 依次尝试：站点自带的 favicon → DuckDuckGo → iowen（国内可达），都失败再退回首字母
+    const chain = [
+      `https://icons.duckduckgo.com/ip3/${bare}.ico`,
+      `https://api.iowen.cn/favicon/${bare}.png`,
+    ];
+    return `<img class="bm-fav" src="${esc(`https://${host}/favicon.ico`)}" alt="" loading="lazy"
+      referrerpolicy="no-referrer" data-letter="${letter}" data-chain="${esc(chain.join('|'))}">`;
+  }
+
+  function isImageIcon(v) {
+    return /^(https?:)?\/\//i.test(v) || v.startsWith('/') || v.startsWith('data:');
+  }
+
+  function letterOf(link) {
+    const t = String(link?.title || '').trim() || hostOf(link?.url);
+    const ch = [...t][0] || '?';
+    return /[a-z]/.test(ch) ? ch.toUpperCase() : ch;
+  }
+
+  // 图片加载失败：先试后备服务，全部失败再退化成首字母块
+  window.addEventListener('error', (e) => {
+    const el = e.target;
+    if (!el || el.tagName !== 'IMG' || !el.classList.contains('bm-fav')) return;
+    const rest = String(el.dataset.chain || '').split('|').filter(Boolean);
+    if (rest.length) {
+      el.dataset.chain = rest.slice(1).join('|');
+      el.src = rest[0];
+      return;
+    }
+    const span = document.createElement('span');
+    span.className = 'bm-letter';
+    span.textContent = el.dataset.letter || '?';
+    el.replaceWith(span);
+  }, true);
 
   // =========================================================
   // 设置面板
@@ -957,6 +1024,7 @@
     const accent = validHex(c.accent) ? c.accent : (document.documentElement.dataset.theme === 'dark' ? '#f5f5f5' : '#171717');
     $('#cfgAccent').value = accent;
     $('#cfgAccentText').value = validHex(c.accent) || '';
+    $('#cfgMotion').value = ['full', 'subtle', 'off'].includes(c.motion) ? c.motion : 'full';
     $('#cfgColumns').value = c.columns || 4;
     $('#colsVal').textContent = c.columns || 4;
   }
@@ -984,10 +1052,10 @@
       return;
     }
     list.innerHTML = widgets
-      .map((w) => {
+      .map((w, i) => {
         const preset = presetOf(w.type);
         return `
-          <div class="w-row" draggable="true" data-id="${esc(w.id)}">
+          <div class="w-row" draggable="true" data-id="${esc(w.id)}" style="--row-i:${i}">
             <span class="w-grip" title="拖动排序">⋮⋮</span>
             <div class="w-info">
               <div class="w-title">${esc(w.title || w.id)}</div>
@@ -1412,6 +1480,12 @@
       applyTheme();
       syncEditorFields();
       persistSoon();
+    });
+    $('#cfgMotion').addEventListener('change', (e) => {
+      state.config.motion = e.target.value;
+      applyMotion();
+      persistSoon();
+      toast(`动效：${e.target.selectedOptions[0]?.textContent || e.target.value}`);
     });
     $('#cfgFont').addEventListener('change', (e) => {
       state.config.font = e.target.value;
