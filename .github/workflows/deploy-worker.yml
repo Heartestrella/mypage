@@ -21,12 +21,26 @@ jobs:
         with:
           node-version: 22
       - name: Check Cloudflare credentials
+        id: creds
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo "请先配置 CLOUDFLARE_API_TOKEN 和 CLOUDFLARE_ACCOUNT_ID"; exit 1; }
-      - run: npm ci --no-audit --no-fund
-      - run: npx wrangler deploy
+          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::仓库没有配置 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID，跳过自动部署；用一键部署按钮或本地 wrangler deploy 即可"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install
+        if: steps.creds.outputs.ready == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Check build script
+        if: steps.creds.outputs.ready == 'true'
+        run: npm run build
+      - name: Deploy
+        if: steps.creds.outputs.ready == 'true'
+        run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

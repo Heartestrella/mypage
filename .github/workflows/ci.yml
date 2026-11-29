@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main, cf-static]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  go:
+    name: Build & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache: true
+      - run: gofmt -l . | tee /tmp/fmt.txt; test ! -s /tmp/fmt.txt
+      - run: go vet ./...
+      - run: go build -trimpath -o /tmp/go-homepage .
+      - run: go test ./...
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: go-homepage:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test image
+        run: |
+          docker run -d --name gh-ci -p 18080:8080 go-homepage:ci
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18080/api/health > /tmp/health.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          docker rm -f gh-ci

@@ -52,7 +52,27 @@ npm run deploy
 
 ## 只用 GitHub Actions 发布
 
-`.github/workflows/deploy-worker.yml` 在推送 `static/`、`wrangler.toml`、`worker.js` 时触发；手动入口在 Actions 页面。
+`.github/workflows/deploy-worker.yml` 在推送 `static/`、`wrangler.toml`、`worker.js` 时触发；手动入口在 Actions 页面。仓库没配 Secrets 时会打印一条 notice 并跳过，不会把 CI 弄红。
+
+## 完整版：Releases 与镜像
+
+静态版和自托管版是两条独立的流水线。自托管版打 tag 就出包：
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+| 产物 | 位置 |
+| --- | --- |
+| 二进制包（linux/darwin amd64+arm64、windows amd64） | Releases 页，附带 `checksums.txt` |
+| 容器镜像（linux/amd64 + linux/arm64） | `ghcr.io/heartestrella/mypage:0.1.0` / `:0.1` / `:latest` |
+
+```bash
+docker run -d -p 8080:8080 -v "$PWD/data:/app/data" \
+  ghcr.io/heartestrella/mypage:latest
+```
+
+只需要 `GITHUB_TOKEN`，不用额外 Secrets。若 Actions 里看到 `permissions denied`，检查仓库 `Settings → Actions → General → Workflow permissions` 是否为 Read and write。
 
 ## 本地预览
 
