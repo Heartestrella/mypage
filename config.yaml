@@ -1,0 +1,98 @@
+# go-homepage 配置文件，修改后重启或保存即可生效
+title: 我的主页
+subtitle: 欢迎回来
+theme: auto
+accent: ""
+font: sans
+fontCustom: ""
+fontSize: 14
+columns: 4
+search:
+    engine: bing
+    engines:
+        - name: 必应
+          key: bing
+          url: https://www.bing.com/search?q={q}
+        - name: 百度
+          key: baidu
+          url: https://www.baidu.com/s?wd={q}
+        - name: 谷歌
+          key: google
+          url: https://www.google.com/search?q={q}
+        - name: GitHub
+          key: github
+          url: https://github.com/search?q={q}
+widgets:
+    - id: bookmarks
+      type: bookmarks
+      title: 常用导航
+      size: large
+      options:
+        links:
+            - group: 开发
+              icon: "\U0001F419"
+              title: GitHub
+              url: https://github.com
+            - group: 开发
+              icon: "\U0001F9AB"
+              title: Go
+              url: https://go.dev
+            - group: 开发
+              icon: "\U0001F433"
+              title: Docker Hub
+              url: https://hub.docker.com
+            - group: 工具
+              icon: "\U0001F4D6"
+              title: 知乎
+              url: https://www.zhihu.com
+            - group: 工具
+              icon: "\U0001F4FA"
+              title: Bilibili
+              url: https://www.bilibili.com
+            - group: 工具
+              icon: ▶️
+              title: YouTube
+              url: https://www.youtube.com
+    - id: weather
+      type: weather
+      title: 天气
+      size: medium
+      options:
+        latitude: 26.64
+        location: 南平
+        longitude: 118.17
+        refresh: 900
+        unit: celsius
+    - id: system
+      type: system
+      title: 本机状态
+      size: medium
+      options:
+        display: graph
+        path: /
+        refresh: 10
+    - id: rss
+      type: rss
+      title: 资讯
+      size: large
+      options:
+        limit: 6
+        refresh: 600
+        url: https://sspai.com/feed
+    - id: httpcheck
+      type: httpcheck
+      title: 服务状态
+      size: medium
+      options:
+        refresh: 60
+        urls:
+            - name: GitHub
+              url: https://github.com
+            - name: Bilibili
+              url: https://www.bilibili.com
+    - id: ipinfo
+      type: ipinfo
+      title: 网络信息
+      size: small
+      options:
+        refresh: 3600

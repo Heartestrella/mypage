@@ -1,0 +1,15 @@
+services:
+  homepage:
+    build: .
+    container_name: go-homepage
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+      # 首次启动前请先执行 `touch config.yaml`，否则 Docker 会把它挂成目录
+      - ./config.yaml:/app/config.yaml
+      # Python 插件：改完脚本即时生效，新增插件后重启容器
+      - ./plugins:/app/plugins:ro
+      # 需要显示 Docker 容器状态时再打开
+      # - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
