@@ -1,0 +1,185 @@
+# 配置与组件
+
+配置文件默认是 `config.yaml`，首次启动自动生成。页面上保存设置会重写整个文件，手写注释会丢失；想保留注释就手动改文件后重启。
+
+## 全局配置
+
+```yaml
+title: 我的主页            # 页面标题
+subtitle: 欢迎回来         # 副标题
+theme: auto               # auto | dark | light
+accent: ""                # 强调色，留空跟随主题品牌色（深色白 / 浅色黑）
+font: sans                # sans | serif | kai | mono | rounded | custom
+fontCustom: ""            # font 为 custom 时生效，填 font-family 栈
+fontSize: 14              # 基础字号 12~18，全站字号标度跟着缩放
+columns: 4                # 每行列数（移动端自动降为 1~2 列）
+
+search:
+  engine: bing
+  engines:
+    - {name: 必应,  key: bing,   url: "https://www.bing.com/search?q={q}"}
+    - {name: 百度,  key: baidu,  url: "https://www.baidu.com/s?wd={q}"}
+    - {name: 谷歌,  key: google, url: "https://www.google.com/search?q={q}"}
+
+widgets:
+  - id: weather            # 唯一 ID，留空会自动生成
+    type: weather          # 组件类型
+    title: 天气
+    size: medium           # small | medium | large（2 列） | full（整行）
+    options: {}            # 组件参数，见下表
+```
+
+## 组件与参数
+
+| 类型 | 说明 | 关键 options |
+| --- | --- | --- |
+| `weather` | 实况 + 5 日预报 | `latitude` `longitude` `location` `unit`(celsius/fahrenheit) `refresh` |
+| `system` | CPU / 内存 / 磁盘 / 网络 / 负载 / 运行时长 | `path`(磁盘挂载点) `display`(graph 曲线 / bars 进度条 / rings 圆环) `refresh` |
+| `docker` | 容器列表与状态（走 unix socket） | `socket` `all`(是否显示已停止) `refresh` |
+| `rss` | RSS 2.0 / Atom 阅读器 | `url` `limit` `refresh` |
+| `ipinfo` | 公网 IP 与归属地 | `refresh` |
+| `httpcheck` | 批量站点可用性 | `urls`:[{name,url}] `timeout` `refresh` |
+| `custom` | 任意 JSON 接口 + GJSON 取值 | `url` `method` `headers` `body` `fields` `refresh` |
+| `chart` | 任意 JSON 接口 → 多序列面积 / 折线 / 柱状图 | `url` `method` `headers` `body` `series`:[{name,path,color}] `labelsPath` `kind` `unit` `max` `refresh` |
+| `bookmarks` | 分组导航（纯前端渲染） | `links`:[{group,title,url,icon}] `columns` |
+
+`system` 的曲线来自后台每 5 秒一次的采样，保留 120 个点（约 10 分钟）。历史随组件缓存一起返回，因此最多比实时值滞后一个 `refresh` 周期；服务重启后曲线从空开始重新积累。
+
+在设置面板的 `display` 里切换视图：
+
+- `graph`（默认）：CPU / 内存 / 磁盘 / 网络四条曲线，共享时间轴；
+- `bars`：进度条，最省空间；
+- `rings`：圆环仪表，适合只看当前水位。
+
+![圆环视图](preview-rings.png)
+
+## 自定义 API
+
+以 GitHub 仓库信息为例：
+
+```yaml
+widgets:
+  - id: golang
+    type: custom
+    title: golang/go
+    size: medium
+    options:
+      url: https://api.github.com/repos/golang/go
+      method: GET
+      # headers: '{"Authorization":"Bearer xxx"}'
+      fields:
+        - {label: Stars, path: stargazers_count, unit: ⭐}
+        - {label: Forks, path: forks_count, unit: 🍴}
+        - {label: Issues, path: open_issues_count, unit: " "}
+      refresh: 60
+```
+
+`path` 使用 [GJSON 语法](https://github.com/tidwall/gjson)，支持 `a.b.0.c`、`#.length`、`#` 取数组长度等。也可以在页面上点「添加组件 → 自定义 API」用表单配置。
+
+## 图表 API
+
+把任意返回数字数组的接口变成图表。以 Open-Meteo 的逐小时气温为例：
+
+```yaml
+widgets:
+  - id: temp-chart
+    type: chart
+    title: 气温趋势
+    size: medium
+    options:
+      url: https://api.open-meteo.com/v1/forecast?latitude=26.64&longitude=118.17&hourly=temperature_2m&forecast_days=1
+      series:
+        - {name: 气温, path: hourly.temperature_2m}
+      labelsPath: hourly.time
+      kind: area            # area | line | bar
+      unit: °C
+      max: 0                # 0 表示按数据自动计算 Y 轴
+      refresh: 300
+```
+
+![图表组件](preview-chart.png)
+
+`series[].path` 支持：
+
+- 普通数字数组：`[12.3, 13.1, ...]`；
+- 对象数组：`[{"value": 12.3}, ...]`；
+- Prometheus range 的 `[时间戳, "值"]` 二元组；
+- 整个响应就是数组时，`path` 可以留空。
+
+多条序列会按最短长度对齐；`labelsPath` 指向时间或分类数组，前端会自动把 ISO 时间缩成 `HH:MM`，并把刻度收成首 / 中 / 尾三个。
+
+## 字体与字号
+
+右上角「设置 → 外观」可以直接切换字体，选择后即时预览；「恢复默认字体」回到 `sans` + 14px。保存后写入 `config.yaml`：
+
+| `font` | 效果 |
+| --- | --- |
+| `sans` | 系统无衬线，默认 |
+| `serif` | 宋体 / 衬线，适合阅读型主页 |
+| `kai` | 楷体 / 文楷，优先本机 LXGW WenKai、Kaiti SC |
+| `mono` | 等宽 / 代码风，整站等宽 |
+| `rounded` | 圆体，优先 SF Pro Rounded、HarmonyOS Sans、MiSans |
+| `custom` | 使用 `fontCustom` 里的字体栈 |
+
+![宋体效果](preview-font-serif.png)
+
+```yaml
+font: custom
+fontCustom: "LXGW WenKai", "Noto Serif SC", serif
+```
+
+想用本机没有的字体，先在「自定义 CSS」里用 `@font-face` 引入字体文件，再把 `fontCustom` 写成同一个 `font-family` 名。数字部分仍走 `--font-mono`，保持对齐；如果连数字也要换，在自定义 CSS 里覆盖 `--font-mono`。
+
+## 自定义 CSS
+
+两种方式：
+
+1. **页面内编辑**（推荐）：右上角「设置」→ 外观 → 自定义 CSS →「预览」→「保存」。内容写入 `data/custom.css`，重启不丢。
+2. **改源码**：修改 `web/css/style.css` 后重新 `go build`。
+
+主题变量（在自定义 CSS 里覆盖即可）：
+
+```css
+[data-theme="dark"] {          /* 也可以写 :root，两套主题同时生效 */
+  --color-background: #161616; /* 页面底色 */
+  --color-header: #202020;     /* 标题栏 / 状态栏 */
+  --color-panel: #202020;      /* 结构面板 */
+  --color-sidebar: #161616;    /* 左侧栏 */
+  --color-card: #2b2b2b;       /* 内容卡片 */
+  --color-surface: rgba(255,255,255,.05);
+
+  --color-foreground: #f5f5f5;              /* 正文 */
+  --color-foreground-subtle: rgba(212,212,212,.60);   /* 次级文案 */
+  --color-foreground-subtlest: rgba(212,212,212,.30); /* 弱元数据 */
+
+  --color-brand: #ffffff;                   /* 单色品牌 */
+  --color-primary: #ffffff;
+  --color-primary-foreground: #000000;
+
+  --color-border: rgba(255,255,255,.10);
+  --color-border-hover: rgba(255,255,255,.15);
+}
+
+:root {
+  --radius-xl: 12px;   /* 卡片 */
+  --radius-lg: 8px;    /* 控件 */
+  --radius-md: 6px;    /* 嵌套控件 */
+  --radius-sm: 4px;
+  --font-sans: ui-sans-serif, system-ui, sans-serif; /* 页面字体，设置面板会覆盖 */
+  --font-mono: ui-monospace, SFMono-Regular, monospace; /* 数字 / 时间 */
+  --ui-font-size: 14px; /* 只改这一处，全站字号标度跟着缩放 */
+  --accent: var(--color-brand); /* 强调色，页面设置可覆盖 */
+}
+```
+
+常用示例：
+
+```css
+.card { border-radius: 8px; }          /* 卡片改小圆角 */
+.card { background: #24242a; }         /* 只改卡片底色 */
+[data-theme="dark"] { --color-background: #101014; }
+.statusbar { display: none; }          /* 隐藏底部状态栏 */
+body { font-family: "LXGW WenKai", serif; } /* 也可在设置里切换，或覆盖 --font-sans */
+```
+
+字号请改 `--ui-font-size`，不要改 `html` 根字号；圆角和间距不随字号缩放，这是 ZCode 的约束。
