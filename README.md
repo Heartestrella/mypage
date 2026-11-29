@@ -32,6 +32,7 @@ go build -o go-homepage .
 | [配置与组件](docs/CONFIG.md) | 全局配置、组件参数、自定义 API、图表、字体、自定义 CSS |
 | [Python 插件](docs/PLUGINS.md) | 插件目录、元信息、stdin/stdout 协议、输出视图 |
 | [开发与部署](docs/DEVELOPMENT.md) | 目录结构、HTTP API、systemd / Docker / Nginx、设计说明 |
+| [纯静态版](docs/STATIC.md) | Cloudflare Workers / GitHub Pages，浏览器直连 API |
 
 ## 部署
 

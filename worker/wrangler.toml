@@ -1,0 +1,9 @@
+name = "go-homepage-static"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# 静态资源在 ../static，页面本身不依赖 Worker 运行时。
+[assets]
+directory = "../static"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
