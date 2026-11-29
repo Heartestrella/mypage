@@ -1,6 +1,6 @@
 # 纯静态版
 
-`cf-static` 分支里的 `static/` 是纯前端版本，不依赖 Go 服务、文件系统或 Python。页面可以放到 Cloudflare Workers 静态资源，也可以由 GitHub Actions 发布到 GitHub Pages。
+`static/` 是纯前端版本，不依赖 Go 服务、文件系统或 Python，和 Go 版共用同一个仓库（早期在 `cf-static` 分支上开发，现已并入 `main`）。页面可以放到 Cloudflare Workers 静态资源，也可以由 GitHub Actions 发布到 GitHub Pages。
 
 ## 能做什么
 

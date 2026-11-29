@@ -4,7 +4,7 @@
 
 ## 一键部署到 Cloudflare Workers
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Heartestrella/mypage/tree/cf-static)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Heartestrella/mypage)
 
 按钮会：
 

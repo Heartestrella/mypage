@@ -17,7 +17,7 @@ Go 写的个人主页 / 导航 Dashboard：单二进制、前端零构建，天�
 
 **一键部署纯静态版**
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Heartestrella/mypage/tree/cf-static)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Heartestrella/mypage)
 [![Deploy to GitHub Pages](https://img.shields.io/badge/Deploy-GitHub%20Pages-181717?logo=github&logoColor=white)](https://github.com/Heartestrella/mypage/fork)
 
 Cloudflare 点按钮就能出站；GitHub Pages 需要 Fork 后在 `Settings → Pages` 选 `gh-pages` 分支（GitHub 没给一键开关）。细节见 [部署](docs/DEPLOY.md)。
