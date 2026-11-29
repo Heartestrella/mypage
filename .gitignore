@@ -16,3 +16,6 @@
 
 # Node（Cloudflare Worker 部署依赖）
 /node_modules/
+
+# Cloudflare local state
+.wrangler/
