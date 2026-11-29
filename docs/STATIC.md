@@ -24,15 +24,15 @@ python3 -m http.server 8080 --directory static
 
 ## GitHub Pages
 
-1. 仓库 **Settings → Pages → Build and deployment**，Source 选 **GitHub Actions**。
-2. 推送 `static/` 或手动跑 `Deploy static site to GitHub Pages` workflow。
-3. 如果从 `cf-static` 分支部署被 `github-pages` 环境保护规则拦截，把 `cf-static` 设为默认分支，或把改动合并回 `main`；workflow 同时监听 `main`。
-
-站点地址通常是：
+1. 仓库 **Settings → Pages → Build and deployment → Source** 选 **Deploy from a branch**，分支选 `gh-pages`，目录选 `/ (root)`。
+2. 推送 `static/` 或手动跑 `Publish static site to gh-pages` workflow；它会把 `static/` 发布到 `gh-pages` 分支。
+3. 站点地址通常是：
 
 ```text
 https://heartstrella.github.io/mypage/
 ```
+
+第一次需要先在 Settings 里启用 Pages；workflow 本身不用 Pages API，只需要 `GITHUB_TOKEN` 写 `gh-pages` 分支。
 
 ## Cloudflare Workers
 
