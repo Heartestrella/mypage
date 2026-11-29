@@ -61,7 +61,7 @@ Go 通过 stdin 传入：
 | `size` | `small` / `medium` / `large` / `full` |
 | `refresh` | 默认刷新秒数，5~86400 |
 | `entry` | 目录插件的入口脚本，默认 `main.py` |
-| `fields` | 配置字段，和内置组件的表单字段相同 |
+| `fields` | 配置字段，和内置组件的表单字段相同；`"secret": true` 会渲染成密码框 |
 | `settingsHtml` | 追加在设置表单末尾的自定义 HTML，用来写说明或放自己的控件 |
 | `defaultOptions` | 默认参数 |
 
@@ -81,6 +81,28 @@ widgets:
       path: /
       refresh: 120
 ```
+
+## 按钮与动作
+
+插件返回里可以带 `actions`，卡片底部会长出按钮；列表项也能各自带 `actions`：
+
+```json
+{
+  "view": "list",
+  "items": [
+    {"title": "Ubuntu ISO", "meta": "下载中 · 42%", "id": "hash0", "actions": [{"key": "pause", "label": "暂停"}]}
+  ],
+  "actions": [{"key": "pause_all", "label": "全部暂停"}, {"key": "resume_all", "label": "全部继续", "kind": "primary"}]
+}
+```
+
+点按钮后，服务端会带着 `__action` 和 `__payload` 重新执行插件（不走缓存）：
+
+```json
+{"version":1,"plugin":"qbittorrent","options":{"__action":"pause","__payload":{"id":"hash0"},"url":"..."}}
+```
+
+插件自己判断 `options["__action"]`，执行完返回新的完整视图即可，前端会整块重绘。`kind` 可选 `primary` / `danger`，只影响按钮配色。
 
 ## 播放器视图
 
@@ -102,6 +124,18 @@ widgets:
 - `adapter: meting` + 公共接口 `https://api.injahow.cn/meting/`，免登录抓公开歌单。
 - `adapter: ncm` 指向自建 [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)，`cookie` 填 `MUSIC_U=...` 可读自己的私密歌单，`level` 选音质。
 - 服务端 `urllib` 请求，没有 CORS 限制；插件本身只做「歌单 ID → 可播地址」的转换。
+
+## 自带插件
+
+| 插件 | 说明 |
+| --- | --- |
+| `github.py` | 仓库 stars / fork / issue / 最近提交 / 最新 Release，填 token 可提高限额 |
+| `lunar.py` | 二十四节气 + 倒计时；装了 `lunardate` 或 `zhdate` 时显示农历 |
+| `qbittorrent.py` | 下载速度、任务进度，支持单个任务和全部暂停 / 继续 |
+| `jellyfin.py` | 正在播放的会话、进度、设备 |
+| `uptime.py` | Uptime Kuma 状态页心跳与 24 小时可用率 |
+| `dnscheck.py` | 域名 A/AAAA 解析、期望 IP 对比、HTTPS 证书剩余天数 |
+| `music.py` | 网易云歌单播放器 |
 
 ![Python 插件](preview-plugins.png)
 

@@ -1647,3 +1647,17 @@ a { color: inherit; text-decoration: none; }
 .plugin-settings-head { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); letter-spacing: 0.02em; }
 .plugin-settings-html { font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); }
 .plugin-settings-html .css-hint { margin: 0; }
+
+/* 插件动作按钮 */
+.plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pa-btn {
+  padding: 3px 9px; border-radius: 999px; border: 1px solid var(--color-border);
+  background: transparent; color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs); line-height: 1.4; cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.pa-btn:hover { background: var(--color-surface); color: var(--color-foreground); }
+.pa-btn.primary { border-color: var(--color-brand); color: var(--color-brand); }
+.pa-btn.danger:hover { border-color: #d9534f; color: #d9534f; }
+.plugin-list-acts { display: inline-flex; gap: 4px; margin-left: 8px; }
+.card-body.busy { opacity: 0.55; pointer-events: none; }

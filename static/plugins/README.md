@@ -66,6 +66,41 @@ export default {
 
 现成例子：`music.js`，填歌单 ID 就能播；浏览器直连接口要求对方允许 CORS，私密歌单建议用 Go 版。
 
+## 动作按钮
+
+返回里带 `actions`，卡片底部会出现按钮；列表项也可以带：
+
+```js
+return {
+  view: 'list',
+  items: [{ title: '任务 A', id: 'a1', actions: [{ key: 'pause', label: '暂停' }] }],
+  actions: [{ key: 'pause_all', label: '全部暂停' }],
+};
+```
+
+点击后会用 `ctx.options.__action` 和 `ctx.options.__payload` 重新执行 `run(ctx)`，插件自己处理动作并返回新视图：
+
+```js
+const action = ctx.options.__action; // 'pause'
+const target = ctx.options.__payload?.id;
+```
+
+## 插件商店
+
+设置里的插件目录会优先读 `plugins/store.json`（同目录），没有就用内置列表。商店条目格式：
+
+```json
+{
+  "plugins": [
+    { "name": "GitHub 仓库", "description": "…", "icon": "⌥", "url": "./plugins/github.js", "size": "medium" }
+  ]
+}
+```
+
+把 `url` 换成 jsDelivr 地址就能装远程插件，例如
+`https://cdn.jsdelivr.net/gh/<user>/<repo>@main/plugins/xxx.js`。
+jsDelivr 会给 `.js` 正确的 `application/javascript`，raw.githubusercontent.com 不行（`text/plain`，动态 import 会被浏览器拒绝）。
+
 ## 边界
 
 - 浏览器端没有 `subprocess`、`psutil`、系统磁盘、系统进程；这些需要 Go 版或宿主桥接。

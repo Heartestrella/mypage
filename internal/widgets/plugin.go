@@ -330,6 +330,21 @@ type pluginRequest struct {
 }
 
 func (p *pluginWidget) Fetch(ctx context.Context, opt map[string]any) (any, error) {
+	return p.run(ctx, opt)
+}
+
+// Action 把动作塞进 options 的 __action / __payload，插件自己判断怎么处理
+func (p *pluginWidget) Action(ctx context.Context, opt map[string]any, action string, payload any) (any, error) {
+	merged := make(map[string]any, len(opt)+2)
+	for k, v := range opt {
+		merged[k] = v
+	}
+	merged["__action"] = action
+	merged["__payload"] = payload
+	return p.run(ctx, merged)
+}
+
+func (p *pluginWidget) run(ctx context.Context, opt map[string]any) (any, error) {
 	req := pluginRequest{Version: 1, Plugin: p.name, Options: opt}
 	body, err := json.Marshal(req)
 	if err != nil {

@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "name": "mypage 插件商店",
+  "updated": "2026-11-29",
+  "plugins": [
+    {
+      "id": "github",
+      "name": "GitHub 仓库",
+      "description": "stars / fork / issue / 最近提交 / 最新 Release，公共 API 免登录。",
+      "icon": "⌥",
+      "size": "medium",
+      "url": "./plugins/github.js"
+    },
+    {
+      "id": "lunar",
+      "name": "农历 · 节气 · 倒计时",
+      "description": "农历、二十四节气、自定义倒计时，纯前端计算。",
+      "icon": "☾",
+      "size": "medium",
+      "url": "./plugins/lunar.js"
+    },
+    {
+      "id": "music",
+      "name": "网易云歌单",
+      "description": "填歌单链接或 ID 就能播放，Meting 免登录；设置项由插件自己声明。",
+      "icon": "♫",
+      "size": "large",
+      "url": "./plugins/music.js",
+      "options": { "adapter": "meting", "api": "https://api.injahow.cn/meting/", "limit": 50, "list": true, "refresh": 3600 }
+    },
+    {
+      "id": "npm",
+      "name": "npm 实时信息",
+      "description": "通过 ctx.fetchJson 请求 CORS API 并提取字段。",
+      "icon": "↯",
+      "url": "./plugins/npm.js"
+    },
+    {
+      "id": "sine",
+      "name": "正弦波",
+      "description": "本地生成正弦 / 余弦曲线，演示 chart 视图。",
+      "icon": "∿",
+      "url": "./plugins/sine.js"
+    },
+    {
+      "id": "storage",
+      "name": "浏览器存储",
+      "description": "navigator.storage.estimate() 的配额占用。",
+      "icon": "▤",
+      "url": "./plugins/storage.js"
+    }
+  ]
+}

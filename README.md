@@ -38,7 +38,8 @@ docker run -d --name homepage -p 8080:8080 \
 
 - **单文件部署**：前端 `embed` 进二进制，`go build` 后直接运行。
 - **组件化**：天气、CPU/内存/磁盘/网络（曲线/进度条/圆环）、Docker、RSS、公网 IP、站点监控、任意 JSON API、多序列图表、导航书签（图标自动取 favicon，也可填 Emoji 或图片）、网易云歌单播放器。
-- **插件**：Python（Go 版）和 ES module（静态版）两种插件，支持键值、图表、表格、列表、文本、播放器、HTML 视图；设置项由插件自己声明。
+- **插件**：Python（Go 版）和 ES module（静态版）两种插件，支持键值、图表、表格、列表、文本、播放器、HTML 视图，以及暂停/继续这类按钮回调；设置项由插件自己声明，密码类字段打码。自带 GitHub、节气倒计时、qBittorrent、Jellyfin、Uptime Kuma、域名证书、网易云歌单。
+- **插件商店**：清单放仓库，插件走 jsDelivr 分发；设置里直接添加，不用改代码。
 - **可视化编辑**：增删组件、拖拽排序、调整尺寸；主题、强调色、字体、字号、自定义 CSS 均可在线修改；界面动效三档可调（完整 / 轻微 / 关闭）。
 - **缓存与并发**：按 `refresh` 缓存，singleflight 合并请求，避免打爆上游。
 
@@ -49,6 +50,7 @@ docker run -d --name homepage -p 8080:8080 \
 | [配置与组件](docs/CONFIG.md) | 全局配置、组件参数、自定义 API、图表、字体、自定义 CSS |
 | [Python 插件](docs/PLUGINS.md) | 插件目录、元信息、stdin/stdout 协议、输出视图 |
 | [开发与部署](docs/DEVELOPMENT.md) | 目录结构、HTTP API、systemd / Docker / Nginx、发布流程 |
+| [插件商店](docs/PLUGIN-STORE.md) | 清单格式、发布流程、GitHub / jsDelivr / Cloudflare 怎么选 |
 | [纯静态版](docs/STATIC.md) | Cloudflare Workers / GitHub Pages，浏览器直连 API、JS 插件 |
 | [部署](docs/DEPLOY.md) | 一键部署按钮、Pages 设置、Cloudflare CLI、镜像与 Releases |
 

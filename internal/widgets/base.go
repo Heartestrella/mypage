@@ -35,6 +35,7 @@ type Field struct {
 	Type        string   `json:"type"` // text | number | textarea | select | switch | list
 	Hint        string   `json:"hint,omitempty"`
 	Placeholder string   `json:"placeholder,omitempty"`
+	Secret      bool     `json:"secret,omitempty"`
 	Default     any      `json:"default,omitempty"`
 	Options     []Option `json:"options,omitempty"`
 	Columns     []Column `json:"columns,omitempty"`
@@ -59,6 +60,11 @@ type Widget interface {
 	Type() string
 	Preset() Preset
 	Fetch(ctx context.Context, opt map[string]any) (any, error)
+}
+
+// ActionWidget 支持卡片上的按钮回调（插件暂停任务、切换开关等）
+type ActionWidget interface {
+	Action(ctx context.Context, opt map[string]any, action string, payload any) (any, error)
 }
 
 // ---------- 选项读取工具 ----------
@@ -385,6 +391,23 @@ func (r *Registry) fetchOne(ctx context.Context, w Widget, opt map[string]any) (
 	fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 	defer cancel()
 	return w.Fetch(fetchCtx, opt)
+}
+
+// Action 触发组件按钮回调，不走缓存
+func (r *Registry) Action(ctx context.Context, typ, id string, opt map[string]any, action string, payload any) (any, error) {
+	r.mu.RLock()
+	w, ok := r.widgets[typ]
+	r.mu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("未知组件类型: %s", typ)
+	}
+	aw, ok := w.(ActionWidget)
+	if !ok {
+		return nil, fmt.Errorf("该组件不支持操作")
+	}
+	actCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	return aw.Action(actCtx, opt, action, payload)
 }
 
 // Preview 不走缓存，直接取一次（用于设置页预览）

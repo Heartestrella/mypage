@@ -58,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
 	mux.HandleFunc("GET /api/presets", s.handlePresets)
 	mux.HandleFunc("GET /api/widgets/{id}", s.handleWidget)
+	mux.HandleFunc("POST /api/widgets/{id}/action", s.handleWidgetAction)
 	mux.HandleFunc("POST /api/preview", s.handlePreview)
 	mux.HandleFunc("GET /api/custom.css", s.handleGetCSS)
 	mux.HandleFunc("PUT /api/custom.css", s.handlePutCSS)
@@ -140,6 +141,41 @@ func (s *Server) handleWidget(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "data": data, "at": time.Now().Unix(),
 	})
+}
+
+func (s *Server) handleWidgetAction(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Action  string `json:"action"`
+		Payload any    `json:"payload"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Action == "" {
+		writeErr(w, http.StatusBadRequest, "缺少 action")
+		return
+	}
+
+	s.mu.RLock()
+	cfg := s.cfg
+	s.mu.RUnlock()
+	wd, ok := cfg.Find(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "组件不存在"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	data, err := s.reg.Action(ctx, wd.Type, wd.ID, wd.Options, req.Action, req.Payload)
+	if err != nil {
+		s.logger.Warn("组件操作失败", "widget", wd.ID, "action", req.Action, "err", err)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": data, "at": time.Now().Unix()})
 }
 
 func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {

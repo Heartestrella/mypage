@@ -44,6 +44,12 @@ widgets:
 | `chart` | 任意 JSON 接口 → 多序列面积 / 折线 / 柱状图 | `url` `method` `headers` `body` `series`:[{name,path,color}] `labelsPath` `kind` `unit` `max` `refresh` |
 | `bookmarks` | 分组导航（纯前端渲染） | `links`:[{group,title,url,icon}] `columns` |
 | `plugin-music` | 网易云歌单播放器（自带插件） | `playlist` `adapter`(meting/ncm) `api` `cookie` `level` `limit` `list` `refresh` |
+| `plugin-github` | GitHub 仓库卡片 | `repo`(owner/repo) `token` `release` `refresh` |
+| `plugin-lunar` | 节气 + 倒计时 | `countdowns`:[{name,date}] `refresh` |
+| `plugin-qbittorrent` | 下载器状态，可暂停 / 继续 | `url` `username` `password` `limit` `showPaused` `refresh` |
+| `plugin-jellyfin` | 正在播放的会话 | `url` `apiKey` `limit` `refresh` |
+| `plugin-uptime` | Uptime Kuma 状态页 | `url` `slug` `onlyDown` `refresh` |
+| `plugin-dnscheck` | 解析 / 证书检查 | `domains`:[{name,expect}] `port` `refresh` |
 
 ### 导航书签的图标
 
@@ -77,6 +83,8 @@ widgets:
       list: true
       refresh: 3600
 ```
+
+插件类组件的通用字段和视图协议见 [PLUGINS.md](PLUGINS.md)。
 
 播放、切歌、进度条都在前端完成，刷新卡片不会打断正在播的曲目；没有封面的曲目显示音符占位。VIP / 版权曲目接口不给 `url`，会被过滤掉并在卡片底部提示。
 

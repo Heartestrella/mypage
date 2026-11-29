@@ -402,6 +402,7 @@
     if (preset?.clientOnly) {
       body.innerHTML = renderByType(w, null);
       bindPlayers(body);
+      bindPluginActions(body);
       setDot(dot, 'ok');
       state.updatedAt = Date.now();
       refreshStatus(false);
@@ -415,6 +416,7 @@
       if (!res.ok) throw new Error(res.error || '获取数据失败');
       body.innerHTML = renderByType(w, res.data);
       bindPlayers(body);
+      bindPluginActions(body);
       setDot(dot, 'ok');
     } catch (err) {
       body.innerHTML = `<div class="error-box"><span>⚠</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
@@ -802,7 +804,7 @@
     const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html'].includes(d.view)
       ? d.view
       : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : d.html ? 'html' : d.text ? 'text' : 'raw');
-    const foot = pluginFoot(d);
+    const foot = pluginActionsBar(d) + pluginFoot(d);
     if (view === 'kv') {
       let vals = Array.isArray(d.values) ? d.values : [];
       if (!vals.length) {
@@ -846,15 +848,26 @@
     }
     if (view === 'list') {
       const items = (Array.isArray(d.items) ? d.items : []).slice(0, 100);
-      if (!items.length) return '<div class="empty">插件返回的列表为空</div>' + foot;
-      return `
+      if (!items.length) return `<div class="empty">${d.hint ? esc(d.hint) : '插件返回的列表为空'}</div>` + foot;
+      const kvHtml = Array.isArray(d.values) && d.values.length
+        ? `<div class="kv-list">${d.values.map((v) => `
+            <div class="kv">
+              <div class="kv-label">${esc(v.label)}</div>
+              <div class="kv-value">${esc(v.value)}<span class="kv-unit">${esc(v.unit || '')}</span></div>
+            </div>`).join('')}</div>`
+        : '';
+      return `${kvHtml}
         <div class="plugin-list">
           ${items.map((it) => {
             const title = typeof it === 'string' ? it : it.title;
             const meta = typeof it === 'string' ? '' : (it.meta || it.subtitle || '');
             const href = typeof it === 'object' && it && /^(https?:|\/)/i.test(String(it.url || '')) ? it.url : '';
-            const body = `<span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}`;
-            return href
+            const acts = (typeof it === 'object' && it && Array.isArray(it.actions)) ? it.actions.filter((a) => a && a.key) : [];
+            const actHtml = acts.length
+              ? `<span class="plugin-list-acts">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}" data-plugin-target="${esc(it.id ?? '')}">${esc(a.label || a.key)}</button>`).join('')}</span>`
+              : '';
+            const body = `<span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}${actHtml}`;
+            return (href && !acts.length)
               ? `<a class="plugin-list-item" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
               : `<div class="plugin-list-item">${body}</div>`;
           }).join('')}
@@ -864,6 +877,47 @@
     if (view === 'html') return `<div class="plugin-html">${d.html || ''}</div>${foot}`;
     if (view === 'text') return `<pre class="plugin-text">${esc(d.text || '')}</pre>${foot}`;
     return `<pre class="plugin-raw">${esc(JSON.stringify(d, null, 2))}</pre>${foot}`;
+  }
+
+  function pluginActionsBar(d) {
+    const acts = Array.isArray(d && d.actions) ? d.actions.filter((a) => a && a.key) : [];
+    if (!acts.length) return '';
+    return `<div class="plugin-actions">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}">${esc(a.label || a.key)}</button>`).join('')}</div>`;
+  }
+
+  function bindPluginActions(root) {
+    root.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-plugin-action]');
+      if (!btn || !root.contains(btn)) return;
+      e.preventDefault();
+      const card = root.closest('.card');
+      const id = card && card.dataset.id;
+      if (!id) return;
+      runWidgetAction(id, btn.dataset.pluginAction, btn.dataset.pluginTarget || '');
+    });
+  }
+
+  async function runWidgetAction(id, action, target) {
+    const w = (state.config.widgets || []).find((x) => x.id === id);
+    if (!w || !action) return;
+    const card = $(`.card[data-id="${cssEscape(id)}"]`);
+    const body = card && $('[data-body]', card);
+    if (!body) return;
+    body.classList.add('busy');
+    try {
+      const res = await api(`/api/widgets/${encodeURIComponent(id)}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ action, payload: target ? { id: target } : null }),
+      });
+      if (!res || res.ok === false) throw new Error((res && res.error) || '操作失败');
+      body.innerHTML = renderByType(w, res.data);
+      bindPlayers(body);
+      bindPluginActions(body);
+    } catch (err) {
+      toast(err.message || '操作失败', 'err');
+    } finally {
+      body.classList.remove('busy');
+    }
   }
 
   function pluginFoot(d) {
@@ -1434,7 +1488,7 @@
       case 'list':
         return `<div class="field"><span>${esc(f.label)}${hint}</span>${renderListEditor(f, v)}</div>`;
       default:
-        return `<label class="field"><span>${esc(f.label)}${hint}</span><input data-field="${esc(f.key)}" type="${f.type === 'number' ? 'number' : 'text'}" step="any" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}"></label>`;
+        return `<label class="field"><span>${esc(f.label)}${hint}</span><input data-field="${esc(f.key)}" type="${f.secret ? 'password' : (f.type === 'number' ? 'number' : 'text')}" step="any" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></label>`;
     }
   }
 

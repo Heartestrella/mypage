@@ -14,6 +14,8 @@
 - 浏览器运行状态（JS 堆、DOM 节点、Storage 配额、资源数、帧率）。
 - **JS 插件**：同源 ES module，默认在 Web Worker 中执行，支持键值、图表、表格、列表、文本、播放器、HTML 视图；设置项由插件自己声明。
 - 网易云歌单播放器：在「设置 → 插件」添加后填歌单 ID 即可，免登录走 Meting 公共接口（需对方允许 CORS）。
+- GitHub 仓库卡、农历 / 节气 / 倒计时，都是零配置或一个参数。
+- 插件商店：设置里的目录默认读 `plugins/store.json`，换地址就能接远程清单，见 [PLUGIN-STORE.md](PLUGIN-STORE.md)。
 - API 失败兜底：接口不可用时读取本地 `fixtures/*.json`，标记为“本地示例”。
 - 主题、字体、字号、列数、自定义 CSS，全部保存在 `localStorage`。
 - 配置 JSON 导入 / 导出，换浏览器可以带走。
