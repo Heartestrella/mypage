@@ -35,6 +35,9 @@
           <span class="rail-ico" aria-hidden="true">▦</span><span>组件</span>
           <span class="rail-count" id="railWidgetCount">0</span>
         </button>
+        <button class="rail-item" data-nav="plugins">
+          <span class="rail-ico" aria-hidden="true">⌘</span><span>插件</span>
+        </button>
         <button class="rail-item" data-nav="style">
           <span class="rail-ico" aria-hidden="true">◧</span><span>外观</span>
         </button>
@@ -84,7 +87,7 @@
     <div class="sb-left">
       <span class="sb-item"><i class="dot ok"></i><span id="sbWidgets">0 个组件</span></span>
       <span class="sb-sep">|</span>
-      <span id="sbRefresh">浏览器直连 API</span>
+      <span id="sbRefresh">浏览器直连 · JS 插件</span>
     </div>
     <div class="sb-right">
       <span class="mono" id="sbUpdated">—</span>
@@ -106,6 +109,7 @@
 
   <div class="tabs" role="tablist">
     <button class="tab active" data-tab="widgets" role="tab">组件</button>
+    <button class="tab" data-tab="plugins" role="tab">插件</button>
     <button class="tab" data-tab="style" role="tab">外观</button>
   </div>
 
@@ -114,6 +118,18 @@
       <div class="pane-tip">拖动排序 · ✎ 编辑 · ✕ 删除</div>
       <div class="w-list" id="widgetList"></div>
       <button class="btn block" id="addWidgetBtn">＋ 添加组件</button>
+    </div>
+
+    <div class="tab-pane" data-pane="plugins">
+      <div class="pane-tip">JS 插件 · ES module · Web Worker 优先</div>
+      <div id="pluginCatalog"></div>
+      <div class="css-block">
+        <div class="css-head">
+          <span>自定义插件</span>
+          <button class="btn tiny" id="addJsPluginBtn" type="button">＋ 新建</button>
+        </div>
+        <p class="css-hint">把插件文件放进 <code>static/plugins/</code>，再在组件编辑器里填相对地址，例如 <code>./plugins/sine.js</code>。</p>
+      </div>
     </div>
 
     <div class="tab-pane" data-pane="style">

@@ -122,6 +122,34 @@
   // =========================================================
   const STORE_KEY = 'go-homepage-static-config-v1';
   const CSS_KEY = 'go-homepage-static-css-v1';
+  const PLUGIN_WORKER_URL = './js/plugin-worker.js';
+
+  const BUILTIN_PLUGINS = [
+    {
+      name: 'Hello 插件',
+      description: '最小插件示例，返回一组键值数据。',
+      url: './plugins/hello.js',
+      icon: '◌',
+    },
+    {
+      name: '正弦波',
+      description: '在 Worker 里计算曲线，交给首页图表渲染器。',
+      url: './plugins/sine.js',
+      icon: '∿',
+    },
+    {
+      name: '浏览器存储',
+      description: '读取 Storage API 的配额和占用，不是系统磁盘。',
+      url: './plugins/storage.js',
+      icon: '▣',
+    },
+    {
+      name: 'npm 实时信息',
+      description: '通过 ctx.fetchJson 请求 CORS API 并提取字段。',
+      url: './plugins/npm.js',
+      icon: '↯',
+    },
+  ];
 
   const STATIC_PRESETS = [
     {
@@ -139,6 +167,7 @@
           { value: 'celsius', label: '摄氏度 °C' },
           { value: 'fahrenheit', label: '华氏度 °F' },
         ] },
+        { key: 'fixture', label: '失败兜底 JSON（可选）', type: 'text', hint: '接口不可用时读取本地示例文件', placeholder: './fixtures/weather.json' },
         { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 900 },
       ],
       defaultOptions: { location: '南平', latitude: 26.64, longitude: 118.17, unit: 'celsius', refresh: 900 },
@@ -162,6 +191,7 @@
           { key: 'path', label: '路径', placeholder: 'stargazers_count' },
           { key: 'unit', label: '单位', placeholder: '★' },
         ] },
+        { key: 'fixture', label: '失败兜底 JSON（可选）', type: 'text', hint: '接口不可用时显示本地示例', placeholder: './fixtures/example.json' },
         { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 300 },
       ],
       defaultOptions: { method: 'GET', refresh: 300 },
@@ -191,6 +221,7 @@
         ] },
         { key: 'unit', label: '数值单位', type: 'text', placeholder: '°C' },
         { key: 'max', label: 'Y 轴最大值（0 为自动）', type: 'number', default: 0 },
+        { key: 'fixture', label: '失败兜底 JSON（可选）', type: 'text', hint: '接口不可用时读取本地示例文件', placeholder: './fixtures/temperature.json' },
         { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 300 },
       ],
       defaultOptions: { kind: 'area', method: 'GET', refresh: 300, max: 0 },
@@ -226,9 +257,41 @@
       ],
       defaultOptions: { refresh: 60 },
     },
+    {
+      type: 'runtime',
+      name: '运行状态',
+      description: '页面 JS 堆、DOM、存储、资源和帧率估算',
+      defaultTitle: '运行状态',
+      defaultSize: 'medium',
+      defaultTtl: 60,
+      fields: [
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 60 },
+      ],
+      defaultOptions: { refresh: 60 },
+    },
+    {
+      type: 'jsplugin',
+      name: 'JS 插件',
+      description: '加载 ES module 插件，默认在 Web Worker 中执行',
+      defaultTitle: 'JS 插件',
+      defaultSize: 'medium',
+      defaultTtl: 60,
+      fields: [
+        { key: 'pluginUrl', label: '插件地址', type: 'text', hint: '同源 ES module，例如 ./plugins/sine.js', default: './plugins/sine.js' },
+        { key: 'pluginCode', label: '脚本内容（可选）', type: 'textarea', hint: '填写后优先于地址；ES module，需自带 export default' },
+        { key: 'runtime', label: '执行方式', type: 'select', default: 'worker', options: [
+          { value: 'worker', label: 'Web Worker（推荐）' },
+          { value: 'main', label: '页面主线程（兜底）' },
+        ] },
+        { key: 'timeout', label: '超时（毫秒）', type: 'number', default: 8000 },
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 60 },
+      ],
+      defaultOptions: { pluginUrl: './plugins/sine.js', pluginCode: '', runtime: 'worker', timeout: 8000, refresh: 60 },
+    },
   ];
 
   const DEFAULT_CONFIG = {
+    schemaVersion: 2,
     title: '我的主页',
     subtitle: '静态版 · 浏览器直连',
     theme: 'auto',
@@ -263,10 +326,10 @@
       },
       {
         id: 'weather', type: 'weather', title: '天气', size: 'medium',
-        options: { location: '南平', latitude: 26.64, longitude: 118.17, unit: 'celsius', refresh: 900 },
+        options: { location: '南平', latitude: 26.64, longitude: 118.17, unit: 'celsius', fixture: './fixtures/weather.json', refresh: 900 },
       },
       {
-        id: 'browser', type: 'browser', title: '浏览器环境', size: 'medium',
+        id: 'runtime', type: 'runtime', title: '运行状态', size: 'medium',
         options: { refresh: 60 },
       },
       {
@@ -274,6 +337,7 @@
         options: {
           url: 'https://registry.npmjs.org/echarts/latest',
           method: 'GET',
+          fixture: './fixtures/npm-echarts.json',
           fields: [
             { label: '版本', path: 'version', unit: ' ' },
             { label: '许可证', path: 'license', unit: ' ' },
@@ -292,8 +356,17 @@
           kind: 'area',
           unit: '°C',
           max: 0,
+          fixture: './fixtures/temperature.json',
           refresh: 300,
         },
+      },
+      {
+        id: 'sine-plugin', type: 'jsplugin', title: '正弦波 · JS 插件', size: 'large',
+        options: { pluginUrl: './plugins/sine.js', runtime: 'worker', timeout: 8000, refresh: 60 },
+      },
+      {
+        id: 'storage-plugin', type: 'jsplugin', title: '浏览器存储 · JS 插件', size: 'large',
+        options: { pluginUrl: './plugins/storage.js', runtime: 'worker', timeout: 8000, refresh: 60 },
       },
     ],
   };
@@ -309,6 +382,16 @@
     out.widgets = Array.isArray(cfg && cfg.widgets)
       ? cfg.widgets.filter((w) => w && types.has(w.type))
       : [];
+    if (Number((cfg && cfg.schemaVersion) || 0) < 2) {
+      const present = new Set(out.widgets.map((w) => w.type));
+      for (const w of deepClone(DEFAULT_CONFIG.widgets)) {
+        if ((w.type === 'runtime' || w.type === 'jsplugin') && !present.has(w.type)) {
+          out.widgets.push(w);
+          present.add(w.type);
+        }
+      }
+    }
+    out.schemaVersion = 2;
     return out;
   }
 
@@ -390,6 +473,23 @@
     throw last;
   }
 
+  async function fetchJsonWithFallback(url, options, fixture) {
+    try {
+      return { data: await fetchJson(url, options), fallback: false, warning: '' };
+    } catch (err) {
+      if (!fixture) throw err;
+      try {
+        return {
+          data: await fetchJson(fixture, { method: 'GET' }),
+          fallback: true,
+          warning: `主接口不可用：${err.message || '请求失败'}`,
+        };
+      } catch (_) {
+        throw err;
+      }
+    }
+  }
+
   function pickPath(root, path) {
     const raw = String(path || '').trim();
     if (!raw) return root;
@@ -425,7 +525,8 @@
   }
 
   async function fetchCustom(opts = {}) {
-    const data = await fetchJson(opts.url, opts);
+    const result = await fetchJsonWithFallback(opts.url, opts, opts.fixture);
+    const data = result.data;
     const fields = Array.isArray(opts.fields) ? opts.fields : [];
     return {
       values: fields.map((f) => ({
@@ -433,11 +534,14 @@
         value: fmtValue(pickPath(data, f.path)),
         unit: f.unit || '',
       })),
+      fallback: result.fallback,
+      warning: result.warning,
     };
   }
 
   async function fetchChart(opts = {}) {
-    const data = await fetchJson(opts.url, opts);
+    const result = await fetchJsonWithFallback(opts.url, opts, opts.fixture);
+    const data = result.data;
     const list = Array.isArray(opts.series) ? opts.series : [];
     const series = list.map((s, i) => ({
       name: s.name || `系列 ${i + 1}`,
@@ -451,6 +555,8 @@
       kind: opts.kind || 'area',
       unit: opts.unit || '',
       max: Number(opts.max) || 0,
+      fallback: result.fallback,
+      warning: result.warning,
     };
   }
 
@@ -480,7 +586,8 @@
       + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m'
       + '&daily=weather_code,temperature_2m_max,temperature_2m_min'
       + `&temperature_unit=${unit}&timezone=auto&forecast_days=6`;
-    const data = await fetchJson(url);
+    const result = await fetchJsonWithFallback(url, {}, opts.fixture);
+    const data = result.data;
     const cur = data.current || {};
     const [desc, icon] = weatherInfo(cur.weather_code);
     const daily = data.daily || {};
@@ -506,6 +613,8 @@
       location: opts.location || '本地',
       unit: unit === 'fahrenheit' ? '°F' : '°C',
       daily: days,
+      fallback: result.fallback,
+      warning: result.warning,
     };
   }
 
@@ -527,6 +636,159 @@
     };
   }
 
+  function measureFps(ms = 450) {
+    return new Promise((resolve) => {
+      if (document.hidden || typeof requestAnimationFrame !== 'function') {
+        resolve(null);
+        return;
+      }
+      let frames = 0;
+      const start = performance.now();
+      const tick = (now) => {
+        frames += 1;
+        if (now - start >= ms) {
+          resolve(Math.round((frames * 1000) / Math.max(1, now - start)));
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  async function fetchRuntime() {
+    const nav = navigator;
+    const mem = performance.memory || null;
+    let storage = null;
+    try {
+      storage = await (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null);
+    } catch (_) { /* ignore */ }
+    const nodes = document.getElementsByTagName('*').length;
+    const resources = performance.getEntriesByType('resource').length;
+    const fps = await measureFps();
+    return {
+      values: [
+        { label: 'JS 堆', value: mem ? `${fmtBytes(mem.usedJSHeapSize)} / ${fmtBytes(mem.jsHeapSizeLimit)}` : '此浏览器不提供' },
+        { label: 'DOM 节点', value: nodes.toLocaleString('zh-CN') },
+        { label: '存储占用', value: storage ? `${fmtBytes(storage.usage)} / ${fmtBytes(storage.quota)}` : '—' },
+        { label: '资源请求', value: `${resources} 个` },
+        { label: '页面帧率', value: fps == null ? '不可测' : `${fps} FPS` },
+        { label: 'CPU 线程', value: nav.hardwareConcurrency || '—' },
+      ],
+      note: '页面级估算，不是系统总占用',
+    };
+  }
+
+  function pluginCtx(workerSide = false) {
+    return {
+      env: {
+        worker: workerSide,
+        timezone: (() => {
+          try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '—'; }
+          catch (_) { return '—'; }
+        })(),
+        language: navigator.language || '—',
+        pageUrl: location.href,
+        now: new Date().toISOString(),
+      },
+      fetchJson,
+      pickPath,
+      fmtBytes,
+      storageEstimate: async () => {
+        try { return await (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null); }
+        catch (_) { return null; }
+      },
+      sleep: (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))),
+    };
+  }
+
+  function normalizePluginResult(data) {
+    if (data == null) return { view: 'text', text: '插件没有返回数据' };
+    if (typeof data !== 'object') return { view: 'text', text: String(data) };
+    return data;
+  }
+
+  async function runJsPluginMain(pluginUrl, options, timeout) {
+    const mod = await import(pluginUrl);
+    const plugin = mod.default || mod.plugin || mod;
+    if (!plugin || typeof plugin.run !== 'function') throw new Error('插件必须导出 run(ctx)');
+    const ctx = { ...pluginCtx(false), options: options || {} };
+    const data = await Promise.race([
+      Promise.resolve().then(() => plugin.run(ctx)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('插件执行超时')), timeout)),
+    ]);
+    return { ...normalizePluginResult(data), pluginRuntime: '页面' };
+  }
+
+  function runJsPluginWorker(pluginUrl, options, timeout) {
+    return new Promise((resolve, reject) => {
+      let worker;
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { if (worker) worker.terminate(); } catch (_) { /* ignore */ }
+        fn(value);
+      };
+      const timer = setTimeout(() => finish(reject, new Error('插件执行超时')), timeout + 500);
+      try {
+        worker = new Worker(new URL(PLUGIN_WORKER_URL, location.href).href, { type: 'module' });
+      } catch (err) {
+        finish(reject, new Error(`无法创建插件 Worker：${err.message || err}`));
+        return;
+      }
+      worker.onmessage = (event) => {
+        const payload = event.data || {};
+        if (payload.ok) {
+          finish(resolve, { ...normalizePluginResult(payload.data), pluginRuntime: 'Worker' });
+        } else {
+          finish(reject, new Error(payload.error || '插件执行失败'));
+        }
+      };
+      worker.onerror = (event) => {
+        finish(reject, new Error(event.message || '插件 Worker 加载失败'));
+      };
+      worker.postMessage({
+        pluginUrl,
+        options: options || {},
+        pageUrl: location.href,
+        timeout,
+      });
+    });
+  }
+
+  async function fetchJsPlugin(opts = {}) {
+    const raw = String(opts.pluginUrl || '').trim();
+    const code = String(opts.pluginCode || '').trim();
+    if (!raw && !code) throw new Error('插件地址和脚本内容都为空');
+    let pluginUrl = raw && /^(https?:|data:|blob:)/i.test(raw)
+      ? raw
+      : (raw ? new URL(raw, location.href).href : '');
+    let blobUrl = '';
+    if (code) {
+      blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      pluginUrl = blobUrl;
+    }
+    const timeout = clamp(Number(opts.timeout) || 8000, 1000, 30000);
+    try {
+      if (String(opts.runtime || 'worker') === 'main') {
+        return await runJsPluginMain(pluginUrl, opts, timeout);
+      }
+      try {
+        return await runJsPluginWorker(pluginUrl, opts, timeout);
+      } catch (workerErr) {
+        try {
+          return await runJsPluginMain(pluginUrl, opts, timeout);
+        } catch (mainErr) {
+          throw new Error(`Worker：${workerErr.message}；主线程：${mainErr.message}`);
+        }
+      }
+    } finally {
+      if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    }
+  }
+
   async function fetchWidgetData(w) {
     const opts = w.options || {};
     switch (w.type) {
@@ -534,7 +796,9 @@
       case 'custom': return fetchCustom(opts);
       case 'chart': return fetchChart(opts);
       case 'browser': return fetchBrowser(opts);
-      default: throw new Error(`静态版不支持 ${w.type}，请改用天气 / 自定义 API / 图表 / 书签`);
+      case 'runtime': return fetchRuntime();
+      case 'jsplugin': return fetchJsPlugin(opts);
+      default: throw new Error(`静态版不支持 ${w.type}，请改用天气 / 自定义 API / 图表 / 书签 / JS 插件`);
     }
   }
 
@@ -559,7 +823,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.1-static';
+      state.version = '0.2-static';
       applySavedCss();
       applyConfig();
       renderAll();
@@ -855,7 +1119,14 @@
     chart: renderChart,
     bookmarks: renderBookmarks,
     browser: renderBrowser,
+    runtime: renderRuntime,
+    jsplugin: renderPlugin,
   };
+
+  function fallbackFoot(d) {
+    if (!d || !d.fallback) return '';
+    return `<div class="data-foot"><span>本地示例</span><span>${esc(d.warning || '主接口不可用')}</span></div>`;
+  }
 
   function renderWeather(d) {
     if (!d) return '';
@@ -881,6 +1152,7 @@
             <span class="fc-ico">${esc(x.icon)}</span>
             <span class="fc-temp">${Math.round(x.min)}°/${Math.round(x.max)}°</span>
           </div>`).join('')}</div>` : ''}
+        ${fallbackFoot(d)}
       </div>`;
   }
 
@@ -1073,7 +1345,7 @@
             <div class="kv-label">${esc(v.label)}</div>
             <div class="kv-value">${esc(v.value)}<span class="kv-unit">${esc(v.unit || '')}</span></div>
           </div>`).join('')}
-      </div>`;
+      </div>${fallbackFoot(d)}`;
   }
 
   function renderChart(d) {
@@ -1183,7 +1455,7 @@
           ${paths}
           ${xLabels}
         </svg>
-        <div class="chart-foot"><span>${points} 个数据点</span><span>${[d.status ? d.status : '', d.latencyMs != null ? `${d.latencyMs}ms` : ''].filter(Boolean).join(' · ') || '浏览器直连'}</span></div>
+        <div class="chart-foot"><span>${points} 个数据点</span><span>${[d.pluginRuntime ? `JS 插件 · ${d.pluginRuntime}` : (d.fallback ? '本地示例' : '浏览器直连'), d.warning || '', d.status ? d.status : '', d.latencyMs != null ? `${d.latencyMs}ms` : ''].filter(Boolean).join(' · ')}</span></div>
       </div>`;
   }
 
@@ -1262,7 +1534,7 @@
         parts.push(new Date(Number(d.updatedAt) * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       } catch (_) { /* ignore */ }
     }
-    return `<div class="plugin-foot"><span>Python 插件</span><span>${parts.join(' · ')}</span></div>`;
+    return `<div class="plugin-foot"><span>JS 插件${d.pluginRuntime ? ` · ${esc(d.pluginRuntime)}` : ''}</span><span>${parts.join(' · ')}</span></div>`;
   }
 
   function fmtChartVal(v) {
@@ -1312,6 +1584,20 @@
             <div class="kv-value">${esc(v.value)}</div>
           </div>`).join('')}
       </div>`;
+  }
+
+  function renderRuntime(d) {
+    const vals = (d && d.values) || [];
+    if (!vals.length) return '<div class="empty">暂无运行数据</div>';
+    return `
+      <div class="kv-list runtime-kv">
+        ${vals.map((v) => `
+          <div class="kv">
+            <div class="kv-label">${esc(v.label)}</div>
+            <div class="kv-value">${esc(v.value)}</div>
+          </div>`).join('')}
+      </div>
+      <div class="data-foot"><span>${esc(d.note || '页面级估算')}</span><span>刷新时采样</span></div>`;
   }
 
   function iconHtml(icon) {
@@ -1376,7 +1662,50 @@
   function switchTab(name) {
     $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
     $$('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === name));
+    if (name === 'plugins') renderPluginCatalog();
     if (state.editing) setNavActive(name);
+  }
+
+  function renderPluginCatalog() {
+    const wrap = $('#pluginCatalog');
+    if (!wrap) return;
+    const workerOk = typeof Worker !== 'undefined';
+    wrap.innerHTML = `
+      <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
+        <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
+        <span>${workerOk ? 'Web Worker 可用，插件默认在独立线程执行' : '当前浏览器不支持 Worker，插件会退到主线程'}</span>
+      </div>
+      <div class="plugin-grid">
+        ${BUILTIN_PLUGINS.map((p, i) => `
+          <div class="plugin-card">
+            <div class="plugin-card-top">
+              <span class="plugin-ico">${esc(p.icon)}</span>
+              <strong>${esc(p.name)}</strong>
+            </div>
+            <p>${esc(p.description)}</p>
+            <button class="btn tiny" data-add-plugin="${i}" type="button">添加卡片</button>
+          </div>`).join('')}
+      </div>
+      <div class="css-block">
+        <div class="css-head"><span>插件协议</span><span class="mono">ES module</span></div>
+        <p class="css-hint">插件导出 <code>run(ctx)</code>，返回 <code>{ view, values, series, rows, items, text }</code>。默认在 Worker 执行；插件不要操作 DOM。</p>
+      </div>`;
+  }
+
+  async function addBuiltinPlugin(index) {
+    const entry = BUILTIN_PLUGINS[index];
+    if (!entry || !state.config) return;
+    const id = uniqueId('jsplugin');
+    state.config.widgets.push({
+      id,
+      type: 'jsplugin',
+      title: entry.name,
+      size: 'medium',
+      options: { pluginUrl: entry.url, runtime: 'worker', timeout: 8000, refresh: 60 },
+    });
+    await saveConfig({ silent: true });
+    renderAll();
+    toast(`已添加插件：${entry.name}`);
   }
 
   function sizeOptions(cur) {
@@ -1795,6 +2124,16 @@
     // 设置面板
     $('#editorClose').addEventListener('click', closeEditor);
     $('#addWidgetBtn').addEventListener('click', openAddModal);
+    const addJsPluginBtn = $('#addJsPluginBtn');
+    if (addJsPluginBtn) {
+      addJsPluginBtn.addEventListener('click', () => {
+        const preset = presetOf('jsplugin');
+        if (!preset) return;
+        state.modal = { mode: 'add', step: 2, preset };
+        renderWidgetForm(preset, null);
+        showModal();
+      });
+    }
 
     $$('.tab').forEach((tab) => {
       tab.addEventListener('click', () => switchTab(tab.dataset.tab));
@@ -1802,13 +2141,21 @@
 
     bindWidgetList();
 
+    const pluginCatalog = $('#pluginCatalog');
+    if (pluginCatalog) {
+      pluginCatalog.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-add-plugin]');
+        if (btn) addBuiltinPlugin(Number(btn.dataset.addPlugin));
+      });
+    }
+
     // 侧栏导航
     $$('.rail-item').forEach((item) => {
       item.addEventListener('click', () => {
         const nav = item.dataset.nav;
         if (nav === 'overview') { closeEditor(); return; }
         if (!state.editing) openEditor();
-        switchTab(nav === 'style' ? 'style' : 'widgets');
+        switchTab(nav === 'style' ? 'style' : nav === 'plugins' ? 'plugins' : 'widgets');
         updateGridCols();
       });
     });
