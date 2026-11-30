@@ -1550,8 +1550,8 @@
       return `<div class="empty">没有可播放的曲目${why}</div>`;
     }
     const first = tracks[0];
-    const list = d.list === false ? '' : `
-      <ol class="pl-list" data-pl-list>
+    const list = `
+      <ol class="pl-list" data-pl-list${d.list === false ? ' hidden' : ''}>
         ${tracks.map((t, i) => `
           <li class="pl-track${i === 0 ? ' active' : ''}" data-pl-track="${i}" role="button" tabindex="0"
               data-url="${esc(t.url)}" data-name="${esc(t.name || '')}"
