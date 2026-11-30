@@ -40,6 +40,7 @@ docker run -d --name homepage -p 8080:8080 \
 - **组件化**：天气、CPU/内存/磁盘/网络（曲线/进度条/圆环）、Docker、RSS、公网 IP、站点监控、任意 JSON API、多序列图表、导航书签（图标自动取 favicon，也可填 Emoji 或图片）、网易云歌单播放器。
 - **插件**：Python（Go 版）和 ES module（静态版）两种插件，支持键值、图表、表格、列表、文本、播放器、HTML 视图，以及暂停/继续这类按钮回调；设置项由插件自己声明，密码类字段打码。自带 GitHub、节气倒计时、qBittorrent、Jellyfin、Uptime Kuma、域名证书、网易云歌单（NCM 双语歌词）、汇率、加密货币、Hacker News、npm 包、RSS、世界时钟、快捷链接、公网 IP、每日一言、GitHub 趋势、番茄钟、公共假期。
 - **插件商店**：官方清单放 GitHub Pages，设置里显示官方 / 版本 / 已安装状态，支持安装、更新、再添加和移除；插件也可走 jsDelivr 分发。
+- **Wallpaper Engine 本地壁纸**：`wallpaper` 分支把主页打包成 Web 壁纸项目，支持用户属性、系统媒体、128 频段音频可视化、暂停/FPS；桌面快捷方式由本地 companion 枚举，Actions 产出可手动导入的 ZIP（Web 壁纸没有官方 `.pkg` 路径）。
 - **窗口式布局**：桌面端每个组件是一扇窗口，拖标题栏移动、拖八向边角缩放，按网格吸附且互不重叠，位置尺寸随配置保存；卡片右键可编辑、刷新、重置窗口、删除或添加组件；窄屏自动回退流式单列。设置面板在桌面端从左侧滑入，主题 / 列数 / 版本收在左下角。
 - **可视化编辑**：增删组件、列表拖拽排序；6 套界面主题（各带深色 / 浅色）、强调色、字体、字号、自定义 CSS 均可在线修改；界面动效三档可调（完整 / 轻微 / 关闭）。
 - **音乐与歌词**：网易云歌单支持 Meting 免登录，也可接入自建 NeteaseCloudMusicApi 扫码登录、自动绑定「我喜欢的音乐」；主内容底部有全局播放条，歌词用 MIT 许可的 [Lyrica](https://github.com/mahan-ameri/lyrica.js) 做滚动高亮。
@@ -56,6 +57,7 @@ docker run -d --name homepage -p 8080:8080 \
 | [开发与部署](docs/DEVELOPMENT.md) | 目录结构、HTTP API、systemd / Docker / Nginx、发布流程 |
 | [插件商店](docs/PLUGIN-STORE.md) | 清单格式、发布流程、GitHub / jsDelivr / Cloudflare 怎么选 |
 | [纯静态版](docs/STATIC.md) | Cloudflare Workers / GitHub Pages，浏览器直连 API、JS 插件 |
+| [Wallpaper Engine](docs/WALLPAPER.md) | Web 壁纸 API、桌面快捷方式 companion、Actions 本地导入包 |
 | [音乐与歌词](docs/MUSIC.md) | 网易云两种接入方式、扫码登录、自动绑定、播放条与 Lyrica 歌词 |
 | [部署](docs/DEPLOY.md) | 一键部署按钮、Pages 设置、Cloudflare CLI、镜像与 Releases |
 

@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+/**
+ * 构建 Wallpaper Engine Web 壁纸本地导入包。
+ *
+ * 注意：Wallpaper Engine 的 .pkg 是 Scene 壁纸归档，Web 壁纸没有官方
+ * Web -> .pkg 编译路径；这里产出的是可解压后手动导入的 .zip 项目包。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = new Set(process.argv.slice(2));
+const skipCompanion = args.has('--skip-companion');
+const skipZip = args.has('--no-zip');
+
+const version = JSON.parse(fs.readFileSync(path.join(root, 'wallpaper/version.json'), 'utf8')).version;
+const buildRoot = path.join(root, 'build', 'wallpaper');
+const projectName = 'go-homepage-wallpaper';
+const projectDir = path.join(buildRoot, projectName);
+const distDir = path.join(root, 'dist');
+const zipPath = path.join(distDir, `${projectName}-${version}.zip`);
+
+function log(msg) { console.log(`[wallpaper] ${msg}`); }
+function fail(msg) { console.error(`[wallpaper] ${msg}`); process.exitCode = 1; throw new Error(msg); }
+
+function copyDir(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  fs.cpSync(from, to, { recursive: true });
+}
+
+function writeInstallGuide() {
+  const guide = `go-homepage · Wallpaper Engine 本地导入包
+版本：${version}
+类型：Web 壁纸项目（不是 .pkg，Wallpaper Engine 没有 Web -> .pkg 的官方编译路径）
+
+一、导入
+1. 解压本压缩包，得到 ${projectName} 文件夹。
+2. 把整个文件夹放到：
+   ...\\Steam\\steamapps\\common\\wallpaper_engine\\projects\\myprojects\\
+   或者打开 Wallpaper Engine 编辑器，把文件夹里的 index.html 拖到 Create Wallpaper。
+3. 在 Wallpaper Engine 的 Installed 里选择 go-homepage · Wallpaper。
+4. 如果已有项目，用项目目录里的 project.json 打开：
+   wallpaper32.exe -control openWallpaper -file "...\\${projectName}\\project.json"
+   （64 位用 wallpaper64.exe）
+
+二、桌面快捷方式（可选）
+1. 先运行 companion\\go-homepage-companion.exe。
+2. 控制台会打印带 token 的地址，例如：
+   http://127.0.0.1:17321/?token=...
+3. 在壁纸属性里把「快捷方式助手地址」填成这个地址；Token 会从 URL 自动读取。
+4. 壁纸右下角出现桌面 Dock，点击图标即可启动快捷方式。
+5. 不想用时把「显示桌面快捷方式 Dock」关掉。
+
+三、可交互 API
+- 用户属性：时钟/组件/强调色/卡片透明度/媒体信息/音频可视化/快捷方式。
+- 系统媒体：歌名、艺术家、专辑、封面、主色、播放状态、进度。
+- 音频可视化：128 个频段（左 0-63，右 64-127）。
+- 鼠标/键盘：Web 壁纸的输入受 Wallpaper Engine 桌面层级限制；需要交互时先把桌面图标隐藏，
+  或在 Wallpaper Engine 设置里给「隐藏桌面图标」分配热键。
+
+四、重要限制
+- 不要把这个包发布到 Steam Workshop；project.json 已设 visibility=private。
+- .pkg 不能装 Web 壁纸；.mpkg 是 Android 的 Scene/Video 导出，也不支持 Web。
+- 快捷方式枚举不在 Web Wallpaper API 里，必须由本地 companion 通过 Windows COM 读取。
+`;
+  fs.writeFileSync(path.join(projectDir, 'INSTALL.txt'), guide, 'utf8');
+}
+
+function buildCompanion() {
+  if (skipCompanion) {
+    log('跳过 companion 编译');
+    return;
+  }
+  const outDir = path.join(projectDir, 'companion');
+  fs.mkdirSync(outDir, { recursive: true });
+  try {
+    execFileSync('go', [
+      'build', '-trimpath', '-ldflags', '-s -w',
+      '-o', path.join(outDir, 'go-homepage-companion.exe'),
+      '.',
+    ], {
+      cwd: path.join(root, 'wallpaper/companion'),
+      stdio: 'inherit',
+      env: { ...process.env, GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' },
+    });
+    fs.copyFileSync(path.join(root, 'wallpaper/companion/list-shortcuts.ps1'), path.join(outDir, 'list-shortcuts.ps1'));
+    fs.copyFileSync(path.join(root, 'wallpaper/install/start-companion.bat'), path.join(outDir, 'start-companion.bat'));
+    log('companion.exe 已编译');
+  } catch (err) {
+    log(`companion 编译失败（仍会打包源码）：${err.message}`);
+    copyDir(path.join(root, 'wallpaper/companion'), outDir);
+  }
+}
+
+function main() {
+  if (!fs.existsSync(path.join(root, 'static/index.html'))) fail('缺少 static/index.html');
+  if (!fs.existsSync(path.join(root, 'wallpaper/project.json'))) fail('缺少 wallpaper/project.json');
+
+  fs.rmSync(buildRoot, { recursive: true, force: true });
+  fs.mkdirSync(projectDir, { recursive: true });
+  fs.mkdirSync(distDir, { recursive: true });
+
+  log('复制 static/ 到壁纸项目');
+  copyDir(path.join(root, 'static'), projectDir);
+
+  // 把壁纸桥接脚本注入到静态主页，保持原主页代码不动。
+  const indexPath = path.join(projectDir, 'index.html');
+  let html = fs.readFileSync(indexPath, 'utf8');
+  if (!html.includes('wallpaper.css')) {
+    html = html.replace('</head>', '  <link rel="stylesheet" href="./wallpaper.css">\n</head>');
+  }
+  if (!html.includes('wallpaper-bridge.js')) {
+    html = html.replace('</body>', '  <script src="./wallpaper-bridge.js"></script>\n</body>');
+  }
+  fs.writeFileSync(indexPath, html, 'utf8');
+
+  fs.copyFileSync(path.join(root, 'wallpaper/wallpaper.css'), path.join(projectDir, 'wallpaper.css'));
+  fs.copyFileSync(path.join(root, 'wallpaper/wallpaper-bridge.js'), path.join(projectDir, 'wallpaper-bridge.js'));
+  fs.copyFileSync(path.join(root, 'wallpaper/project.json'), path.join(projectDir, 'project.json'));
+
+  const preview = path.join(root, 'wallpaper/preview.png');
+  const fallbackPreview = path.join(root, 'docs/preview.png');
+  fs.copyFileSync(fs.existsSync(preview) ? preview : fallbackPreview, path.join(projectDir, 'preview.png'));
+
+  writeInstallGuide();
+  fs.copyFileSync(path.join(root, 'wallpaper/install/install.ps1'), path.join(projectDir, 'install.ps1'));
+
+  buildCompanion();
+
+  fs.writeFileSync(path.join(projectDir, 'build-manifest.json'), JSON.stringify({
+    name: projectName,
+    version,
+    type: 'wallpaper-engine-web',
+    generatedAt: new Date().toISOString(),
+    entry: 'index.html',
+    project: 'project.json',
+    import: '手动解压到 wallpaper_engine/projects/myprojects 或把 index.html 拖进编辑器',
+    packaging: 'zip (Web 壁纸没有官方 .pkg 编译路径)',
+  }, null, 2));
+
+  if (!skipZip) {
+    fs.rmSync(zipPath, { force: true });
+    execFileSync('zip', ['-qr', zipPath, projectName], { cwd: buildRoot, stdio: 'inherit' });
+    log(`导入包：${zipPath}`);
+  }
+  log(`项目目录：${projectDir}`);
+}
+
+main();

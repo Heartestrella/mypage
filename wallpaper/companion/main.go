@@ -1,0 +1,447 @@
+// go-homepage wallpaper companion
+//
+// 一个只监听 127.0.0.1 的小服务：枚举 Windows 桌面/公共桌面的 .lnk/.url，
+// 解析目标、参数、工作目录和图标，通过 JSON 提供给 Wallpaper Engine Web 壁纸。
+// Web 壁纸本身没有文件系统/Shell API，所以必须由这个本地进程代劳。
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha1"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"html"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+const version = "0.1.0"
+
+type Shortcut struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Target     string `json:"target,omitempty"`
+	Args       string `json:"args,omitempty"`
+	WorkingDir string `json:"workingDir,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Icon       string `json:"icon,omitempty"` // data:image/png;base64,...
+	Path       string `json:"-"`              // 仅服务端用于启动，不返回给页面
+}
+
+type Snapshot struct {
+	UpdatedAt string     `json:"updatedAt"`
+	Items     []Shortcut `json:"items"`
+	Error     string     `json:"error,omitempty"`
+}
+
+type Server struct {
+	token  string
+	script string
+
+	mu       sync.RWMutex
+	snapshot Snapshot
+	loading  bool
+	lastLoad time.Time
+}
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:17321", "监听地址，只建议绑定 127.0.0.1")
+	tokenFlag := flag.String("token", "", "访问 token；为空时自动生成")
+	flag.Parse()
+
+	token := strings.TrimSpace(*tokenFlag)
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv("GO_HOMEPAGE_TOKEN"))
+	}
+	if token == "" {
+		token = randomToken()
+	}
+
+	s := &Server{
+		token:  token,
+		script: findScript(),
+		snapshot: Snapshot{
+			Items: []Shortcut{},
+		},
+	}
+	s.refresh()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", s.handleIndex)
+	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/shortcuts", s.handleShortcuts)
+	mux.HandleFunc("/launch", s.handleLaunch)
+	mux.HandleFunc("/icon/", s.handleIcon)
+
+	log.Printf("go-homepage companion %s", version)
+	log.Printf("listening on http://%s", *addr)
+	log.Printf("token: %s", token)
+	log.Printf("open: http://%s/?token=%s", *addr, token)
+
+	if err := http.ListenAndServe(*addr, s.cors(mux)); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func findScript() string {
+	candidates := []string{}
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "list-shortcuts.ps1"))
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		candidates = append(candidates,
+			filepath.Join(cwd, "list-shortcuts.ps1"),
+			filepath.Join(cwd, "wallpaper", "companion", "list-shortcuts.ps1"),
+		)
+	}
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func (s *Server) refresh() {
+	s.mu.Lock()
+	if s.loading {
+		s.mu.Unlock()
+		return
+	}
+	s.loading = true
+	s.mu.Unlock()
+
+	items, err := readShortcuts(s.script)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loading = false
+	s.lastLoad = time.Now()
+	s.snapshot.UpdatedAt = s.lastLoad.Format(time.RFC3339)
+	if err != nil {
+		s.snapshot.Error = err.Error()
+		// 保留上一次成功结果，避免助手短暂失败时 Dock 全部消失。
+		if s.snapshot.Items == nil {
+			s.snapshot.Items = []Shortcut{}
+		}
+		return
+	}
+	s.snapshot.Items = items
+	s.snapshot.Error = ""
+}
+
+func readShortcuts(script string) ([]Shortcut, error) {
+	if runtime.GOOS != "windows" {
+		return []Shortcut{}, errors.New("快捷方式枚举仅支持 Windows")
+	}
+	if script == "" {
+		return []Shortcut{}, errors.New("找不到 list-shortcuts.ps1")
+	}
+	cmd := exec.Command("powershell.exe",
+		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-File", script,
+	)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return []Shortcut{}, fmt.Errorf("读取快捷方式失败：%s", msg)
+	}
+	raw := bytes.TrimSpace(stdout.Bytes())
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	if len(raw) == 0 {
+		return []Shortcut{}, errors.New("快捷方式脚本没有输出")
+	}
+
+	items := []Shortcut{}
+	if err := json.Unmarshal(raw, &items); err != nil {
+		// PowerShell 对单元素数组可能输出对象，做一次兼容。
+		var one Shortcut
+		if err2 := json.Unmarshal(raw, &one); err2 == nil && one.Name != "" {
+			items = append(items, one)
+		} else {
+			return nil, fmt.Errorf("解析快捷方式 JSON 失败：%w", err)
+		}
+	}
+	for i := range items {
+		if items[i].ID == "" {
+			items[i].ID = stableID(items[i].Path)
+		}
+		if items[i].Kind == "" {
+			if items[i].URL != "" {
+				items[i].Kind = "url"
+			} else {
+				items[i].Kind = "lnk"
+			}
+		}
+		if len(items[i].Icon) > 3*1024*1024 {
+			items[i].Icon = ""
+		}
+	}
+	return items, nil
+}
+
+func stableID(path string) string {
+	if path == "" {
+		return randomToken()[:12]
+	}
+	sum := sha1.Sum([]byte(strings.ToLower(path)))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+func randomToken() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(buf)
+}
+
+func (s *Server) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		allowed := allowedOrigin(origin)
+		if origin != "" && allowed == "" {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+			return
+		}
+		if allowed != "" {
+			w.Header().Set("Access-Control-Allow-Origin", allowed)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Go-Homepage-Token")
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func allowedOrigin(origin string) string {
+	if origin == "" {
+		return ""
+	}
+	if origin == "null" || origin == "file://" {
+		return origin
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "127.0.0.1" || host == "localhost" || host == "::1" {
+		return origin
+	}
+	return ""
+}
+
+func (s *Server) checkToken(r *http.Request) bool {
+	got := r.URL.Query().Get("token")
+	if got == "" {
+		got = r.Header.Get("X-Go-Homepage-Token")
+	}
+	if got == "" || s.token == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	s.mu.RLock()
+	count := len(s.snapshot.Items)
+	errText := s.snapshot.Error
+	s.mu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"version": version,
+		"count":   count,
+		"error":   errText,
+	})
+}
+
+func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
+		return
+	}
+	s.mu.RLock()
+	need := time.Since(s.lastLoad) > 20*time.Second || r.URL.Query().Get("refresh") == "1"
+	s.mu.RUnlock()
+	if need {
+		s.refresh()
+	}
+	s.mu.RLock()
+	out := s.snapshot
+	s.mu.RUnlock()
+	if out.Items == nil {
+		out.Items = []Shortcut{}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json"})
+		return
+	}
+	s.mu.RLock()
+	var item *Shortcut
+	for i := range s.snapshot.Items {
+		if s.snapshot.Items[i].ID == req.ID {
+			copy := s.snapshot.Items[i]
+			item = &copy
+			break
+		}
+	}
+	s.mu.RUnlock()
+	if item == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "shortcut not found"})
+		return
+	}
+	if err := launchShortcut(*item); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": item.ID})
+}
+
+func launchShortcut(item Shortcut) error {
+	if runtime.GOOS != "windows" {
+		return errors.New("仅支持 Windows")
+	}
+	target := strings.TrimSpace(item.Path)
+	if target == "" {
+		target = strings.TrimSpace(item.URL)
+	}
+	if target == "" {
+		return errors.New("快捷方式没有可启动目标")
+	}
+	cmd := exec.Command("cmd", "/c", "start", "", target)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("启动失败：%w", err)
+	}
+	return nil
+}
+
+func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {
+	if !s.checkToken(r) {
+		http.NotFound(w, r)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/icon/")
+	s.mu.RLock()
+	var icon string
+	for _, item := range s.snapshot.Items {
+		if item.ID == id {
+			icon = item.Icon
+			break
+		}
+	}
+	s.mu.RUnlock()
+	if icon == "" {
+		http.NotFound(w, r)
+		return
+	}
+	const prefix = "data:image/png;base64,"
+	if !strings.HasPrefix(icon, prefix) {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(icon, prefix))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	s.mu.RLock()
+	count := len(s.snapshot.Items)
+	errText := s.snapshot.Error
+	updated := s.snapshot.UpdatedAt
+	s.mu.RUnlock()
+	page := fmt.Sprintf(`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>go-homepage companion</title>
+<style>body{font:14px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#222}code{background:#f2f2f2;padding:2px 5px;border-radius:4px;word-break:break-all}.ok{color:#18794e}.err{color:#b42318}button{padding:6px 10px;margin:8px 0}table{border-collapse:collapse;width:100%%}td,th{border-bottom:1px solid #eee;padding:6px;text-align:left;vertical-align:top}</style>
+<h1>go-homepage companion <small>v%s</small></h1>
+<p class="%s">%d 个快捷方式 · %s</p>
+<p>Wallpaper 属性「快捷方式助手地址」填：<br><code>http://127.0.0.1:17321/?token=%s</code></p>
+<p>只监听本机回环地址；不要把这个地址暴露到公网。</p>
+<button onclick="navigator.clipboard.writeText('http://127.0.0.1:17321/?token=%s')">复制地址</button>
+<p><a href="/shortcuts?token=%s">查看 /shortcuts JSON</a></p>
+<table><tr><th>名称</th><th>目标</th><th>来源</th></tr>`,
+		html.EscapeString(version),
+		map[bool]string{true: "ok", false: "err"}[errText == ""],
+		count,
+		html.EscapeString(firstNonEmpty(errText, "最近刷新 "+updated)),
+		html.EscapeString(s.token), html.EscapeString(s.token), html.EscapeString(s.token))
+	for _, item := range s.snapshot.Items {
+		page += fmt.Sprintf("<tr><td>%s</td><td><code>%s</code></td><td>%s</td></tr>",
+			html.EscapeString(item.Name),
+			html.EscapeString(firstNonEmpty(item.Target, item.URL, item.Path)),
+			html.EscapeString(item.Source))
+	}
+	page += "</table></html>"
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(page))
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

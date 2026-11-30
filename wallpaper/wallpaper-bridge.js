@@ -1,0 +1,466 @@
+/*
+ * go-homepage · Wallpaper Engine bridge
+ *
+ * 这个文件只在构建出的壁纸项目里加载。它做四件事：
+ * 1. 把 Wallpaper Engine 的用户属性/通用属性映射到页面；
+ * 2. 提供系统媒体信息、音频可视化和暂停/帧率适配；
+ * 3. 提供一个可选的桌面快捷方式 Dock；
+ * 4. 在没有 Wallpaper Engine 的普通浏览器里也能安全降级。
+ */
+(() => {
+  'use strict';
+
+  const root = document.documentElement;
+  const body = document.body;
+  root.classList.add('we-wallpaper');
+
+  const DEFAULTS = {
+    showclock: true,
+    showwidgets: true,
+    accentcolor: '0.96 0.96 0.96',
+    cardopacity: 0.78,
+    visualizer: true,
+    nowplaying: true,
+    shortcuts: true,
+    shortcutsurl: 'http://127.0.0.1:17321',
+    shortcutstoken: '',
+    shortcutlimit: 12,
+    showstatus: true,
+    theme: 'dark',
+  };
+
+  const state = {
+    props: { ...DEFAULTS },
+    fps: 0,
+    paused: false,
+    audio: new Array(128).fill(0),
+    media: {
+      enabled: true,
+      title: '',
+      artist: '',
+      album: '',
+      thumbnail: '',
+      state: -1,
+      position: 0,
+      duration: 0,
+      primaryColor: '',
+    },
+    shortcuts: [],
+    shortcutsError: '',
+    shortcutsLoading: false,
+    dockTimer: 0,
+    audioRaf: 0,
+    lastAudioFrame: 0,
+  };
+
+  // Wallpaper Engine 要求监听器尽早挂到 window 上，不能等 onload。
+  window.wallpaperPropertyListener = {
+    applyUserProperties(properties) {
+      if (!properties) return;
+      Object.keys(properties).forEach((key) => {
+        if (properties[key] && Object.prototype.hasOwnProperty.call(properties[key], 'value')) {
+          state.props[key] = properties[key].value;
+        }
+      });
+      applyProperties();
+    },
+    applyGeneralProperties(properties) {
+      if (properties && Number.isFinite(Number(properties.fps))) {
+        state.fps = Math.max(0, Number(properties.fps));
+      }
+    },
+    setPaused(isPaused) {
+      state.paused = Boolean(isPaused);
+      root.classList.toggle('we-paused', state.paused);
+      if (!state.paused) startAudioLoop();
+    },
+  };
+
+  function isOn(value) {
+    return value !== false && value !== 'false' && value !== 0 && value !== '0';
+  }
+
+  function cssColorFromWe(value) {
+    const parts = String(value || '').trim().split(/\s+/).map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return '';
+    const rgb = parts.map((n) => Math.max(0, Math.min(255, Math.round(n * 255))));
+    return `rgb(${rgb.join(', ')})`;
+  }
+
+  function applyProperties() {
+    const p = state.props;
+
+    const theme = String(p.theme || 'dark');
+    if (theme === 'dark' || theme === 'light') root.dataset.theme = theme;
+
+    body.classList.toggle('we-hide-hero', !isOn(p.showclock));
+    body.classList.toggle('we-hide-widgets', !isOn(p.showwidgets));
+    body.classList.toggle('we-hide-status', !isOn(p.showstatus));
+
+    const accent = cssColorFromWe(p.accentcolor);
+    if (accent) {
+      root.style.setProperty('--we-accent', accent);
+      root.style.setProperty('--accent', accent);
+    }
+    const opacity = Number(p.cardopacity);
+    if (Number.isFinite(opacity)) {
+      root.style.setProperty('--we-card-pct', `${Math.round(Math.max(0.2, Math.min(1, opacity)) * 100)}%`);
+    }
+
+    const visualizer = document.getElementById('we-audio');
+    if (visualizer) visualizer.hidden = !isOn(p.visualizer);
+    const now = document.getElementById('we-nowplaying');
+    if (now) now.hidden = !isOn(p.nowplaying) || !state.media.title;
+    const dock = document.getElementById('we-dock');
+    if (dock) dock.hidden = !isOn(p.shortcuts);
+
+    if (isOn(p.shortcuts)) {
+      scheduleShortcuts(0);
+    } else {
+      window.clearTimeout(state.dockTimer);
+    }
+  }
+
+  function isWallpaperEngine() {
+    return typeof window.wallpaperRegisterAudioListener === 'function'
+      || typeof window.wallpaperRegisterMediaPropertiesListener === 'function'
+      || /Wallpaper Engine/i.test(navigator.userAgent || '');
+  }
+
+  // ---------------------------------------------------------
+  // 系统媒体信息：标题 / 艺术家 / 封面 / 播放进度
+  // ---------------------------------------------------------
+  function setupMedia() {
+    if (typeof window.wallpaperRegisterMediaPropertiesListener === 'function') {
+      window.wallpaperRegisterMediaPropertiesListener((event) => {
+        state.media.title = event.title || '';
+        state.media.artist = event.artist || '';
+        state.media.album = event.albumTitle || '';
+        renderNowPlaying();
+      });
+    }
+    if (typeof window.wallpaperRegisterMediaThumbnailListener === 'function') {
+      window.wallpaperRegisterMediaThumbnailListener((event) => {
+        state.media.thumbnail = event.thumbnail || '';
+        state.media.primaryColor = event.primaryColor || '';
+        const cover = document.getElementById('we-cover');
+        if (cover && state.media.thumbnail) cover.src = state.media.thumbnail;
+        if (state.media.primaryColor) {
+          root.style.setProperty('--we-media-primary', state.media.primaryColor);
+        }
+        renderNowPlaying();
+      });
+    }
+    if (typeof window.wallpaperRegisterMediaPlaybackListener === 'function') {
+      window.wallpaperRegisterMediaPlaybackListener((event) => {
+        state.media.state = Number(event.state);
+        renderNowPlaying();
+      });
+    }
+    if (typeof window.wallpaperRegisterMediaTimelineListener === 'function') {
+      window.wallpaperRegisterMediaTimelineListener((event) => {
+        state.media.position = Number(event.position) || 0;
+        state.media.duration = Number(event.duration) || 0;
+        renderNowPlaying();
+      });
+    }
+    if (typeof window.wallpaperRegisterMediaStatusListener === 'function') {
+      window.wallpaperRegisterMediaStatusListener((event) => {
+        state.media.enabled = event.enabled !== false;
+        renderNowPlaying();
+      });
+    }
+  }
+
+  function renderNowPlaying() {
+    const el = document.getElementById('we-nowplaying');
+    if (!el) return;
+    const m = state.media;
+    el.hidden = !isOn(state.props.nowplaying) || !m.enabled || !m.title;
+    const title = el.querySelector('.we-np-title');
+    const artist = el.querySelector('.we-np-artist');
+    const cover = el.querySelector('.we-np-cover');
+    const fill = el.querySelector('.we-np-progress > i');
+    if (title) title.textContent = m.title || '正在播放';
+    if (artist) artist.textContent = [m.artist, m.album].filter(Boolean).join(' · ') || '系统媒体';
+    if (cover) {
+      if (m.thumbnail) {
+        cover.src = m.thumbnail;
+        cover.hidden = false;
+      } else {
+        cover.removeAttribute('src');
+        cover.hidden = true;
+      }
+    }
+    if (fill) {
+      const pct = m.duration > 0 ? Math.max(0, Math.min(100, (m.position / m.duration) * 100)) : 0;
+      fill.style.width = `${pct}%`;
+    }
+    el.classList.toggle('is-paused', m.state === 1);
+  }
+
+  // ---------------------------------------------------------
+  // 音频可视化：128 个频段，左 0-63，右 64-127
+  // ---------------------------------------------------------
+  function setupAudio() {
+    if (typeof window.wallpaperRegisterAudioListener === 'function') {
+      window.wallpaperRegisterAudioListener((audioArray) => {
+        if (!Array.isArray(audioArray)) return;
+        state.audio = audioArray;
+      });
+    }
+    const canvas = document.getElementById('we-audio');
+    if (!canvas) return;
+    const resize = () => {
+      const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(140 * dpr);
+      canvas.style.width = '100%';
+      canvas.style.height = '140px';
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    window.addEventListener('resize', resize, { passive: true });
+    resize();
+    startAudioLoop();
+  }
+
+  function startAudioLoop() {
+    if (state.audioRaf) return;
+    const tick = (now) => {
+      state.audioRaf = requestAnimationFrame(tick);
+      if (state.paused || !state.props.visualizer) return;
+      const minFrame = state.fps > 0 ? 1000 / state.fps : 0;
+      if (minFrame && now - state.lastAudioFrame < minFrame) return;
+      state.lastAudioFrame = now;
+      drawAudio();
+    };
+    state.audioRaf = requestAnimationFrame(tick);
+  }
+
+  function drawAudio() {
+    const canvas = document.getElementById('we-audio');
+    if (!canvas || canvas.hidden) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = window.innerWidth;
+    const h = 140;
+    ctx.clearRect(0, 0, w, h);
+    const accent = getComputedStyle(root).getPropertyValue('--we-accent').trim() || '#f5f5f5';
+    const bars = 64;
+    const gap = Math.max(1, w / bars * 0.22);
+    const barW = Math.max(1, w / bars - gap);
+    const half = bars / 2;
+    for (let i = 0; i < bars; i += 1) {
+      const left = i < half;
+      const srcIndex = left ? i : 64 + (i - half);
+      const level = Math.max(0, Math.min(1, Number(state.audio[srcIndex]) || 0));
+      const bh = Math.max(2, level * h * 0.78);
+      const x = i * (barW + gap) + gap / 2;
+      const y = h - bh;
+      const grad = ctx.createLinearGradient(0, y, 0, h);
+      grad.addColorStop(0, accent);
+      grad.addColorStop(1, 'rgba(255,255,255,0.08)');
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = left ? 0.55 : 0.35;
+      ctx.fillRect(x, y, barW, bh);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------
+  // 桌面快捷方式 Dock（本地伴生服务）
+  // ---------------------------------------------------------
+  function shortcutsBase() {
+    const raw = String(state.props.shortcutsurl || '').trim();
+    if (!raw) return null;
+    try {
+      const u = new URL(raw);
+      if (!/^https?:$/.test(u.protocol)) return null;
+      if (!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) return null;
+      return u;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function shortcutsEndpoint(pathname) {
+    const base = shortcutsBase();
+    if (!base) return null;
+    const u = new URL(base.toString());
+    u.pathname = `${u.pathname.replace(/\/+$/, '')}${pathname}`;
+    const token = String(state.props.shortcutstoken || '').trim() || u.searchParams.get('token') || '';
+    if (token) u.searchParams.set('token', token);
+    return u.toString();
+  }
+
+  function scheduleShortcuts(delay = 60000) {
+    window.clearTimeout(state.dockTimer);
+    if (!isOn(state.props.shortcuts)) return;
+    state.dockTimer = window.setTimeout(loadShortcuts, delay);
+  }
+
+  async function loadShortcuts() {
+    const dock = document.getElementById('we-dock');
+    if (!dock || state.shortcutsLoading) return;
+    const url = shortcutsEndpoint('/shortcuts');
+    if (!url) {
+      state.shortcutsError = '地址不是本机 HTTP 服务';
+      renderDock();
+      return;
+    }
+    state.shortcutsLoading = true;
+    try {
+      const res = await fetch(url, { cache: 'no-store', mode: 'cors' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      state.shortcuts = Array.isArray(data.items) ? data.items : [];
+      state.shortcutsError = data.error || '';
+      renderDock();
+    } catch (err) {
+      state.shortcuts = [];
+      state.shortcutsError = '快捷方式助手未启动';
+      renderDock();
+    } finally {
+      state.shortcutsLoading = false;
+      scheduleShortcuts(60000);
+    }
+  }
+
+  function renderDock() {
+    const dock = document.getElementById('we-dock');
+    if (!dock) return;
+    dock.hidden = !isOn(state.props.shortcuts);
+    const list = dock.querySelector('.we-dock-list');
+    const note = dock.querySelector('.we-dock-note');
+    if (!list || !note) return;
+    const limit = Math.max(1, Math.min(24, Number(state.props.shortcutlimit) || 12));
+    const items = state.shortcuts.slice(0, limit);
+    list.textContent = '';
+    items.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'we-shortcut';
+      btn.dataset.id = item.id;
+      btn.title = [item.name, item.target || item.url || item.path].filter(Boolean).join('\n');
+
+      const icon = document.createElement('span');
+      icon.className = 'we-shortcut-icon';
+      if (item.icon && /^data:image\//.test(item.icon)) {
+        const img = document.createElement('img');
+        img.src = item.icon;
+        img.alt = '';
+        icon.appendChild(img);
+      } else {
+        icon.textContent = (item.name || '?').slice(0, 1).toUpperCase();
+      }
+
+      const label = document.createElement('span');
+      label.className = 'we-shortcut-name';
+      label.textContent = item.name || '快捷方式';
+      btn.append(icon, label);
+      btn.addEventListener('click', () => launchShortcut(item.id));
+      list.appendChild(btn);
+    });
+    note.textContent = state.shortcutsError
+      ? state.shortcutsError
+      : items.length
+        ? `${items.length} 个桌面快捷方式`
+        : '没有找到快捷方式';
+    note.hidden = Boolean(items.length && !state.shortcutsError);
+  }
+
+  async function launchShortcut(id) {
+    const url = shortcutsEndpoint('/launch');
+    if (!url) return;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const dock = document.getElementById('we-dock');
+      if (dock) {
+        dock.classList.add('is-launching');
+        window.setTimeout(() => dock.classList.remove('is-launching'), 360);
+      }
+    } catch (_) {
+      state.shortcutsError = '启动失败，检查助手是否运行';
+      renderDock();
+    }
+  }
+
+  // ---------------------------------------------------------
+  // DOM / 启动
+  // ---------------------------------------------------------
+  function buildUi() {
+    if (!document.getElementById('we-status')) {
+      const status = document.createElement('div');
+      status.id = 'we-status';
+      status.className = 'we-status';
+      status.innerHTML = '<i></i><span>go-homepage · wallpaper</span>';
+      document.body.appendChild(status);
+    }
+
+    if (!document.getElementById('we-audio')) {
+      const canvas = document.createElement('canvas');
+      canvas.id = 'we-audio';
+      canvas.className = 'we-audio';
+      canvas.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(canvas);
+    }
+
+    if (!document.getElementById('we-nowplaying')) {
+      const np = document.createElement('div');
+      np.id = 'we-nowplaying';
+      np.className = 'we-nowplaying';
+      np.hidden = true;
+      np.innerHTML = `
+        <img class="we-np-cover" alt="" hidden>
+        <div class="we-np-text">
+          <div class="we-np-title"></div>
+          <div class="we-np-artist"></div>
+          <div class="we-np-progress"><i></i></div>
+        </div>`;
+      document.body.appendChild(np);
+    }
+
+    if (!document.getElementById('we-dock')) {
+      const dock = document.createElement('aside');
+      dock.id = 'we-dock';
+      dock.className = 'we-dock';
+      dock.hidden = true;
+      dock.innerHTML = `
+        <div class="we-dock-head">
+          <span>桌面</span>
+          <button type="button" class="we-dock-refresh" title="刷新快捷方式">↻</button>
+        </div>
+        <div class="we-dock-list"></div>
+        <div class="we-dock-note"></div>`;
+      dock.querySelector('.we-dock-refresh')?.addEventListener('click', () => loadShortcuts());
+      document.body.appendChild(dock);
+    }
+  }
+
+  function init() {
+    buildUi();
+    setupMedia();
+    setupAudio();
+    applyProperties();
+    renderNowPlaying();
+    renderDock();
+    // 普通浏览器不会触发 applyUserProperties，给一个可调试的默认值。
+    if (!isWallpaperEngine()) {
+      root.classList.add('we-browser-preview');
+      loadShortcuts();
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    init();
+  }
+})();

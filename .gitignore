@@ -20,3 +20,7 @@
 # Cloudflare local state
 .wrangler/
 plugins/__pycache__/
+
+# Wallpaper Engine 构建产物
+/build/
+/dist/

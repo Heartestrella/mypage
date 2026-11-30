@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+/**
+ * Wallpaper 工程静态检查。
+ * 用法：
+ *   node scripts/check-wallpaper.mjs           # 检查源码
+ *   node scripts/check-wallpaper.mjs --built   # 再检查 build/ 产物
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let failed = 0;
+function ok(msg) { console.log(`  ✓ ${msg}`); }
+function bad(msg) { console.error(`  ✗ ${msg}`); failed += 1; }
+function must(cond, msg) { cond ? ok(msg) : bad(msg); }
+
+console.log('检查 wallpaper 源文件');
+const projectPath = path.join(root, 'wallpaper/project.json');
+const project = JSON.parse(fs.readFileSync(projectPath, 'utf8'));
+must(project.type === 'web', 'project.json type=web');
+must(project.file === 'index.html', 'project.json file=index.html');
+must(project.visibility === 'private', 'project.json visibility=private（不发布 Workshop）');
+must(!project.workshopid, 'project.json 不包含 workshopid');
+must(project.supportsaudioprocessing === true, 'project.json 开启 supportsaudioprocessing');
+must(Array.isArray(project.tags) && project.tags.length > 0, 'project.json 至少有 1 个 tag');
+must(project.preview === 'preview.png', 'project.json preview=preview.png');
+
+for (const rel of [
+  'wallpaper/wallpaper-bridge.js',
+  'wallpaper/wallpaper.css',
+  'wallpaper/preview.png',
+  'wallpaper/companion/main.go',
+  'wallpaper/companion/list-shortcuts.ps1',
+  'wallpaper/install/install.ps1',
+  'wallpaper/install/start-companion.bat',
+]) {
+  must(fs.existsSync(path.join(root, rel)), `存在 ${rel}`);
+}
+
+try {
+  execFileSync('node', ['--check', path.join(root, 'wallpaper/wallpaper-bridge.js')], { stdio: 'pipe' });
+  ok('wallpaper-bridge.js 语法通过');
+} catch (err) {
+  bad(`wallpaper-bridge.js 语法失败：${err.stderr?.toString() || err.message}`);
+}
+
+try {
+  execFileSync('go', ['test', './...'], {
+    cwd: path.join(root, 'wallpaper/companion'),
+    stdio: 'pipe',
+    env: { ...process.env, CGO_ENABLED: '0' },
+  });
+  ok('companion go test 通过');
+} catch (err) {
+  bad(`companion go test 失败：${err.stderr?.toString() || err.message}`);
+}
+
+if (process.argv.includes('--built')) {
+  console.log('检查 build 产物');
+  const dir = path.join(root, 'build/wallpaper/go-homepage-wallpaper');
+  must(fs.existsSync(path.join(dir, 'index.html')), '产物存在 index.html');
+  must(fs.existsSync(path.join(dir, 'project.json')), '产物存在 project.json');
+  must(fs.existsSync(path.join(dir, 'wallpaper-bridge.js')), '产物存在 wallpaper-bridge.js');
+  must(fs.existsSync(path.join(dir, 'wallpaper.css')), '产物存在 wallpaper.css');
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  must(html.includes('wallpaper.css'), 'index.html 注入 wallpaper.css');
+  must(html.includes('wallpaper-bridge.js'), 'index.html 注入 wallpaper-bridge.js');
+  const zips = fs.existsSync(path.join(root, 'dist'))
+    ? fs.readdirSync(path.join(root, 'dist')).filter((f) => f.endsWith('.zip'))
+    : [];
+  must(zips.length > 0, 'dist 中存在 .zip 导入包');
+  must(!zips.some((f) => f.endsWith('.pkg')), '没有伪造 .pkg（Web 壁纸不支持 .pkg）');
+}
+
+if (failed) {
+  console.error(`\n${failed} 项检查失败`);
+  process.exit(1);
+}
+console.log('\nwallpaper 检查通过');

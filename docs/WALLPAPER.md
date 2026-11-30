@@ -1,0 +1,140 @@
+# Wallpaper Engine 本地 Web 壁纸：调研与实现
+
+本文记录 `wallpaper` 分支的可行性结论、官方 API 边界、桌面快捷方式方案，以及 GitHub Actions 的打包方式。先给结论，后面是依据和实现细节。
+
+## 结论
+
+1. **Web 壁纸不是 `.pkg`。** Wallpaper Engine 的 Web 壁纸是一个包含 `index.html`、资源文件和 `project.json` 的项目目录；`.pkg` 是 **Scene** 壁纸的归档格式。官方文档没有提供 Web/HTML → `.pkg` 的编译工具，CLI 也只负责打开/控制壁纸，不负责打包。把 HTML 强行改名成 `.pkg` 不会被 Wallpaper Engine 识别。
+2. **`.mpkg` 也不是 Web 的出口。** `.mpkg` 是 Android 伴侣应用的 Scene / Video 导出格式；官方 Android 说明只支持 Scene 和 Video，不支持 Web。
+3. **Workshop 移除的是 Application 类壁纸，不是 Web 类。** 2026-06-29 的 2.8.42 更新永久移除的是可执行程序型（`.exe`）壁纸；Web 壁纸仍然是官方支持的壁纸类型。若只是不想公开分发，把 `project.json` 的 `visibility` 设为 `private`、只本地导入即可，不需要伪造 `.pkg`。
+4. **Web Wallpaper API 不能枚举桌面快捷方式。** 它运行在 CEF 浏览器环境，没有 Node、文件系统、COM 或 `child_process`。官方只提供用户属性（文件/目录属性还限制为图片/视频）、音频、媒体、RGB、FPS 等接口；SceneScript 的 `usershortcut` 也需要用户手动配置，而且只适用于 Scene。
+5. **桌面快捷方式必须由本地伴生进程代劳。** 当前实现是 `companion/go-homepage-companion.exe`：用 PowerShell + `WScript.Shell` 读取 `.lnk`，解析 `.url`，用 `System.Drawing` 提图标，通过 `127.0.0.1` 的带 token JSON API 提供给壁纸；点击时只允许启动清单里已有的条目。
+6. **可行的交付物是 ZIP 项目包，不是 `.pkg`。** GitHub Actions 构建 `go-homepage-wallpaper-<version>.zip`，里面是可手动导入的 Web 项目、`project.json`、安装脚本和 companion。用户解压到 `wallpaper_engine/projects/myprojects/`，或用 `wallpaper32.exe -control openWallpaper -file ...\project.json` 打开。
+
+## 官方 API 清单
+
+| 能力 | 入口 | 关键点 |
+| --- | --- | --- |
+| 用户属性 | `window.wallpaperPropertyListener.applyUserProperties(properties)` | 加载时和属性变化时触发；只包含变化的键 |
+| 通用属性 / FPS | `applyGeneralProperties(properties)` | `properties.fps` 是用户设置的帧率上限 |
+| 暂停 | `setPaused(isPaused)` | Wallpaper Engine 本身会冻结渲染进程，回调用于暂停媒体/动画状态 |
+| 文件属性 | `file` 类型 | 返回路径要加 `file:///` 前缀；只支持图片/视频扩展名 |
+| 目录属性 | `directory` 类型，`ondemand` / `fetchall` | `ondemand` 用 `wallpaperRequestRandomFileForProperty`；`fetchall` 用 `userDirectoryFilesAddedOrChanged` / `userDirectoryFilesRemoved`；仍然只支持图片/视频 |
+| 音频可视化 | `window.wallpaperRegisterAudioListener(cb)` | 回调数组固定 128 个值；0–63 左声道，64–127 右声道；约 30 次/秒；`project.json` 需 `"supportsaudioprocessing": true` |
+| 媒体状态 | `wallpaperRegisterMediaStatusListener(cb)` | `enabled` |
+| 媒体元数据 | `wallpaperRegisterMediaPropertiesListener(cb)` | `title` / `artist` / `subTitle` / `albumTitle` / `albumArtist` / `genres` / `contentType` |
+| 媒体封面 | `wallpaperRegisterMediaThumbnailListener(cb)` | Base64 PNG，另有 `primaryColor` / `secondaryColor` / `tertiaryColor` / `textColor` / `highContrastColor` |
+| 播放状态 | `wallpaperRegisterMediaPlaybackListener(cb)` | `window.wallpaperMediaIntegration.PLAYBACK_*` 常量 |
+| 播放进度 | `wallpaperRegisterMediaTimelineListener(cb)` | `position` / `duration`，不是所有播放器都支持 |
+| RGB | `window.wallpaperPluginListener.onPluginLoaded` + `window.wpPlugins.led.setAllDevicesByImageData(...)` | 需要 LED 插件；可把 canvas 降采样到约 100×20 再发送 |
+| 浏览器能力 | Canvas / WebGL / fetch / localStorage / Pointer Events | 受 CEF 和壁纸桌面层级限制；不是 Node 环境 |
+
+### 交互性边界
+
+- **鼠标**：Web 壁纸本身可以收到页面内的 pointer/mouse 事件，但桌面图标在壁纸之上；实际点击是否落到壁纸取决于 Wallpaper Engine 的桌面层级和设置。需要稳定交互时，用 Wallpaper Engine 的“隐藏桌面图标”热键，或把交互做成 hover/鼠标移动效果。
+- **键盘**：官方更新说明中提到，URL/Web 壁纸的键盘输入需要在隐藏桌面图标后才会发送，且属于实验性能力。不要把它当成通用快捷键系统。
+- **窗口/进程**：Web 壁纸不能启动外部程序、读注册表、枚举文件；所有系统级能力都要走本地 companion 或用户属性（文件选择器）。
+
+## 桌面快捷方式：为什么不能只靠 API
+
+官方 Web API 没有 `readDir`、`shell`、`shortcut`、`desktop` 之类的入口。用户属性里的 `file` / `directory` 只接受图片/视频，不能选 `.lnk` 或 `.json`；即使能选，浏览器也拿不到 `.lnk` 的 COM 目标、参数、工作目录和图标。
+
+因此当前方案是：
+
+```
+Wallpaper (Web)
+  └─ fetch http://127.0.0.1:17321/shortcuts?token=...
+        └─ companion.exe
+              ├─ PowerShell + WScript.Shell 解析 .lnk
+              ├─ 读取 .url 的 URL=
+              ├─ System.Drawing 提取图标 -> data:image/png;base64
+              └─ POST /launch {id} -> cmd /c start "" <已登记路径>
+```
+
+扫描范围：
+
+- `[Environment]::GetFolderPath('Desktop')`（用户桌面）
+- `[Environment]::GetFolderPath('CommonDesktopDirectory')` / `%PUBLIC%\Desktop`（公共桌面）
+- `%OneDrive%\Desktop`、`%OneDriveCommercial%\Desktop`（如果存在）
+
+安全约束：
+
+- 只绑定 `127.0.0.1:17321`，不监听 `0.0.0.0`；
+- 每次启动生成随机 token，`/shortcuts` 和 `/launch` 都必须带 token；
+- CORS 只允许 `Origin: null`（本地文件）、`file://` 和本机 `localhost/127.0.0.1` 页面；
+- `/launch` 只接受清单里已有的 `id`，不接受任意命令、路径或参数；
+- companion 只读桌面并启动用户已经能双击的快捷方式，不提升权限。
+
+限制：
+
+- 用户必须手动启动 companion（或自己加开机启动）；Web 壁纸不能拉起它。
+- `.lnk` 目标失效时只能显示名称，点击会由 Windows 报错；不会尝试修复。
+- `.url` 的图标通常是浏览器通用图标；目前优先取目标/快捷方式关联图标。
+- 扫描结果缓存 20 秒，避免每次渲染都跑 PowerShell。
+
+## 打包：为什么是 ZIP 而不是 `.pkg`
+
+官方文档明确：
+
+- Web 壁纸导入方式是把主 HTML 拖进编辑器，编辑器复制到 `wallpaper_engine\projects\myprojects\<项目>` 并生成 `project.json`；
+- Scene 壁纸才会被打包进 `.pkg`，且 `.pkg` 不能直接打开编辑；
+- CLI 的 `openWallpaper -file` 对 Web 壁纸指向 `index.html`/`project.json`，不是打包命令。
+
+所以 Actions 的产物是：
+
+```
+dist/go-homepage-wallpaper-0.1.0.zip
+└─ go-homepage-wallpaper/
+   ├─ index.html
+   ├─ project.json          # type=web, visibility=private
+   ├─ wallpaper.css
+   ├─ wallpaper-bridge.js
+   ├─ css/ js/ plugins/ ...
+   ├─ companion/
+   │  ├─ go-homepage-companion.exe
+   │  ├─ list-shortcuts.ps1
+   │  └─ start-companion.bat
+   ├─ install.ps1
+   └─ INSTALL.txt
+```
+
+导入方式：
+
+1. 解压到 `...\steamapps\common\wallpaper_engine\projects\myprojects\`；或
+2. 在编辑器里把 `index.html` 拖到 **Create Wallpaper**；或
+3. `wallpaper32.exe -control openWallpaper -file "...\go-homepage-wallpaper\project.json"`。
+
+这不是“绕过审核”，而是“只做本地私用、不发布 Workshop”。如果以后要公开分发 Web 壁纸，官方仍然支持 Workshop 发布；但当前 `project.json` 故意设为 `private`，避免误上传。
+
+## 已实现
+
+- `wallpaper/project.json`：Web 类型、私有可见性、用户属性、音频处理开关。
+- `wallpaper/wallpaper-bridge.js`：属性映射、媒体信息、音频可视化、暂停/FPS、快捷方式 Dock。
+- `wallpaper/wallpaper.css`：隐藏浏览器式外壳，保留主页卡片、时钟、搜索和壁纸叠层。
+- `wallpaper/companion/`：Go 本地服务 + PowerShell 枚举脚本，跨平台编译，Windows 运行。
+- `wallpaper/install/install.ps1`：复制项目到 Wallpaper Engine、启动 companion、调用 CLI 打开壁纸。
+- `scripts/build-wallpaper.mjs`：复制 `static/`、注入桥接脚本、编译 companion、打 ZIP。
+- `.github/workflows/build-wallpaper.yml`：在 `wallpaper` 分支/手动触发时构建并上传 artifact。
+- `docs/WALLPAPER.md`：本文件。
+
+## 还需要在 Windows 上验证
+
+当前执行环境是 Linux，以下项目只能做静态/浏览器模拟，不能替代真机：
+
+- [ ] Wallpaper Engine 实际导入 ZIP 后的项目目录和 `project.json` 识别；
+- [ ] `window.wallpaperRegisterMedia*` 监听器名称、播放状态常量与当前版本一致；
+- [ ] `supportsaudioprocessing` 是否被自动保留；
+- [ ] 桌面图标隐藏后鼠标/键盘事件是否按预期到达 Web 壁纸；
+- [ ] companion 的 `WScript.Shell` 解析、图标提取和 `cmd /c start` 在中文/空格路径下正常；
+- [ ] 多显示器、超宽屏、21:9、4K 缩放；
+- [ ] Wallpaper Engine 暂停/恢复时媒体和音频循环是否冻结；
+- [ ] 断网时主页插件是否优雅降级（当前静态版有部分 fixture，不是全部）。
+
+## 下一步优先级
+
+1. **Windows 真机回归**：导入、媒体、音频、快捷方式、暂停/恢复。
+2. **companion 产品化**：托盘图标、开机启动、图标缓存、扫描进度、端口冲突处理。
+3. **Wallpaper 属性面板**：把主题/卡片透明度/快捷方式地址/Token 做成更清晰的说明和默认值。
+4. **离线资源**：把插件商店和常用接口 fixture 打包进项目，减少断网空白。
+5. **性能**：音频 canvas 降采样、媒体封面缓存、低帧率模式；不要在有 4K 多屏时每帧重绘全屏。
+6. **可选**：如果确实需要“单文件导入”，研究 **Scene** 版（`.pkg`）而不是 Web；SceneScript 没有 HTML，需要另做一套场景 UI，不能直接复用当前主页。

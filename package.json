@@ -7,7 +7,9 @@
     "build": "node -e \"console.log('static assets, no build step')\"",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check:plugins": "node scripts/check-plugins.mjs"
+    "check:plugins": "node scripts/check-plugins.mjs",
+    "build:wallpaper": "node scripts/build-wallpaper.mjs",
+    "check:wallpaper": "node scripts/check-wallpaper.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

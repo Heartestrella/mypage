@@ -1,0 +1,124 @@
+{
+  "contentrating": "Everyone",
+  "description": "go-homepage 的 Wallpaper Engine Web 壁纸本地版：窗口式主页、系统媒体信息、音频可视化、桌面快捷方式 Dock。仅本地导入，不发布 Steam Workshop。",
+  "file": "index.html",
+  "general": {
+    "properties": {
+      "showclock": {
+        "index": 0,
+        "order": 100,
+        "text": "显示时钟与搜索",
+        "type": "bool",
+        "value": true
+      },
+      "showwidgets": {
+        "index": 1,
+        "order": 101,
+        "text": "显示主页组件",
+        "type": "bool",
+        "value": true
+      },
+      "accentcolor": {
+        "index": 2,
+        "order": 102,
+        "text": "强调色",
+        "type": "color",
+        "value": "0.96 0.96 0.96"
+      },
+      "cardopacity": {
+        "index": 3,
+        "order": 103,
+        "text": "卡片不透明度",
+        "type": "slider",
+        "value": 0.78,
+        "min": 0.2,
+        "max": 1,
+        "fraction": true,
+        "precision": 2
+      },
+      "visualizer": {
+        "index": 4,
+        "order": 104,
+        "text": "音频可视化",
+        "type": "bool",
+        "value": true
+      },
+      "nowplaying": {
+        "index": 5,
+        "order": 105,
+        "text": "显示系统媒体信息",
+        "type": "bool",
+        "value": true
+      },
+      "shortcuts": {
+        "index": 6,
+        "order": 106,
+        "text": "显示桌面快捷方式 Dock",
+        "type": "bool",
+        "value": true
+      },
+      "shortcutsurl": {
+        "index": 7,
+        "order": 107,
+        "text": "快捷方式助手地址",
+        "type": "textinput",
+        "value": "http://127.0.0.1:17321"
+      },
+      "shortcutstoken": {
+        "index": 8,
+        "order": 108,
+        "text": "快捷方式助手 Token（可选）",
+        "type": "textinput",
+        "value": ""
+      },
+      "shortcutlimit": {
+        "index": 9,
+        "order": 109,
+        "text": "快捷方式最多显示数量",
+        "type": "slider",
+        "value": 12,
+        "min": 4,
+        "max": 24,
+        "step": 1
+      },
+      "showstatus": {
+        "index": 10,
+        "order": 110,
+        "text": "显示壁纸状态条",
+        "type": "bool",
+        "value": true
+      },
+      "theme": {
+        "index": 11,
+        "order": 111,
+        "text": "主题",
+        "type": "combo",
+        "value": "dark",
+        "options": [
+          {
+            "label": "深色",
+            "value": "dark"
+          },
+          {
+            "label": "浅色",
+            "value": "light"
+          },
+          {
+            "label": "跟随系统",
+            "value": "auto"
+          }
+        ]
+      }
+    }
+  },
+  "preview": "preview.png",
+  "tags": [
+    "Technology",
+    "Relaxing"
+  ],
+  "title": "go-homepage · Wallpaper",
+  "type": "web",
+  "version": 1,
+  "visibility": "private",
+  "supportsaudioprocessing": true
+}
