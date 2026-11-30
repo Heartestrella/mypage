@@ -2214,6 +2214,19 @@ body.has-dock .main { padding-bottom: 118px; }
 .pd-text:hover, .pd-text.active { color: var(--color-foreground); border-color: var(--color-border-hover); background: var(--color-hover); }
 .pd-close { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--color-foreground-subtlest); cursor: pointer; }
 .pd-close:hover { background: var(--color-hover); color: var(--color-foreground); }
+.pd-lyrics-mode {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xxs);
+  cursor: pointer;
+}
+.pd-lyrics-mode:hover { background: var(--color-hover); color: var(--color-foreground); border-color: var(--color-border-hover); }
+.pd-lyrics-mode[aria-pressed="true"] { color: var(--color-foreground); background: var(--color-selected); }
 
 /* 歌词面板 */
 .pd-lyrics {
@@ -2234,6 +2247,24 @@ body.has-dock .main { padding-bottom: 118px; }
   animation: pd-lyrics-in 220ms var(--motion-ease) both;
 }
 .pd-lyrics[hidden] { display: none; }
+.pd-lyrics.full {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(460px, 100vw);
+  height: 100dvh;
+  border-radius: 0;
+  border-left: 1px solid var(--color-border);
+  z-index: 55;
+  box-shadow: -24px 0 80px rgba(0, 0, 0, .22);
+}
+body.lyrics-full .player-dock { right: calc(min(460px, 100vw) + 18px); }
+.pd-lyrics.full .pd-lyrics-scroll { padding: 18px 28px 40%; }
+.pd-lyrics.full .lyric { font-size: 16px; }
+.pd-lyrics.full .lyric.active { font-size: 23px; }
+@media (max-width: 960px) {
+  .pd-lyrics.full { width: 100vw; }
+  body.lyrics-full .player-dock { left: 12px; right: 12px; }
+}
 .pd-lyrics-bg {
   position: absolute;
   inset: -40px;
@@ -2349,6 +2380,11 @@ body.editing .player-dock { left: 380px; }
   background: var(--color-surface);
 }
 .ncm-login .btn { margin-top: 6px; }
+.ncm-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ncm-tools .btn { margin-top: 6px; }
+.ncm-tools .btn.ghost { background: transparent; color: var(--color-foreground-subtle); }
+.ncm-tools .btn.ghost:hover { background: var(--color-hover); color: var(--color-foreground); }
+.ncm-status:empty { display: none; }
 .ncm-box { margin-top: 8px; }
 .ncm-qr { display: flex; justify-content: center; padding: 8px; background: #fff; border-radius: 8px; }
 .ncm-qr img { width: 160px; height: 160px; display: block; }

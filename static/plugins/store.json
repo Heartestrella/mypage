@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "mypage 插件商店",
-  "updated": "2026-11-29",
+  "updated": "2026-11-30",
   "plugins": [
     {
       "id": "github",
@@ -26,14 +26,24 @@
       "icon": "♫",
       "size": "large",
       "url": "./plugins/music.js",
-      "options": { "adapter": "meting", "api": "https://api.injahow.cn/meting/", "limit": 50, "list": true, "refresh": 3600 }
+      "options": {
+        "adapter": "meting",
+        "api": "https://api.injahow.cn/meting/",
+        "limit": 50,
+        "list": true,
+        "refresh": 3600
+      }
     },
     {
       "id": "npm",
-      "name": "npm 实时信息",
-      "description": "通过 ctx.fetchJson 请求 CORS API 并提取字段。",
+      "name": "npm 包",
+      "description": "读取 npm registry 的版本、许可证、依赖数和包体积，免密钥。",
       "icon": "↯",
-      "url": "./plugins/npm.js"
+      "url": "./plugins/npm.js",
+      "options": {
+        "package": "echarts",
+        "refresh": 3600
+      }
     },
     {
       "id": "sine",
@@ -48,6 +58,57 @@
       "description": "navigator.storage.estimate() 的配额占用。",
       "icon": "▤",
       "url": "./plugins/storage.js"
+    },
+    {
+      "id": "exchange",
+      "name": "汇率",
+      "description": "USD / CNY / EUR 等主要货币换算，currency-api 免密钥。",
+      "icon": "¤",
+      "size": "medium",
+      "url": "./plugins/exchange.js",
+      "options": {
+        "base": "USD",
+        "targets": "CNY,JPY,EUR,GBP,HKD",
+        "amount": 1,
+        "refresh": 900
+      }
+    },
+    {
+      "id": "crypto",
+      "name": "加密货币",
+      "description": "BTC / ETH / SOL / LINK 价格、24h 涨跌和市值，Coinlore 免密钥。",
+      "icon": "₿",
+      "size": "medium",
+      "url": "./plugins/crypto.js",
+      "options": {
+        "ids": "90,80,48543,2751",
+        "limit": 3,
+        "refresh": 300
+      }
+    },
+    {
+      "id": "hackernews",
+      "name": "Hacker News",
+      "description": "HN 首页头条、分数和评论数，点标题跳原文。",
+      "icon": "Y",
+      "size": "medium",
+      "url": "./plugins/hackernews.js",
+      "options": {
+        "limit": 8,
+        "minPoints": 0,
+        "refresh": 600
+      }
+    },
+    {
+      "id": "github-user",
+      "name": "GitHub 用户",
+      "description": "仓库数、关注者、简介和加入时间，公共 API 免登录。",
+      "icon": "◉",
+      "size": "medium",
+      "url": "./plugins/github-user.js",
+      "options": {
+        "refresh": 1800
+      }
     }
   ]
 }

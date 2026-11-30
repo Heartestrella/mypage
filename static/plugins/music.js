@@ -9,6 +9,7 @@
  */
 
 const DEFAULT_API = 'https://api.injahow.cn/meting/';
+const FALLBACK_LRC = 'https://api.injahow.cn/meting/?server=netease&type=lrc&id=';
 
 const SETTINGS = [
   {
@@ -66,7 +67,11 @@ const SETTINGS = [
 
 const SETTINGS_HTML = `<div class="ncm-login">
   <p class="css-hint">只填歌单 ID 也能用。要读账号歌单，把接口地址换成自建 NeteaseCloudMusicApi，然后扫码登录：自动写入 Cookie，并绑定「我喜欢的音乐」。</p>
-  <button type="button" class="btn tiny" data-ncm-login>扫码登录网易云</button>
+  <div class="ncm-tools">
+    <button type="button" class="btn tiny" data-ncm-login>扫码登录网易云</button>
+    <button type="button" class="btn tiny ghost" data-ncm-detect>检测本机接口</button>
+  </div>
+  <div class="ncm-status" data-ncm-detect-status></div>
   <div class="ncm-box" data-ncm-box></div>
 </div>`;
 
@@ -84,13 +89,18 @@ async function fromMeting(ctx, api, id) {
   const list = Array.isArray(data) ? data : (data && (data.data || data.songs)) || [];
   return list
     .filter((it) => it && typeof it === 'object')
-    .map((it) => ({
-      name: it.name || it.title || '',
-      artist: it.artist || it.author || '',
-      url: it.url || '',
-      cover: it.pic || it.cover || '',
-      lrc: it.lrc || '',
-    }));
+    .map((it) => {
+      const m = String(it.url || '').match(/[?&]id=([^&]+)/);
+      const sid = it.id || (m && decodeURIComponent(m[1])) || '';
+      return {
+        id: sid,
+        name: it.name || it.title || '',
+        artist: it.artist || it.author || '',
+        url: it.url || '',
+        cover: it.pic || it.cover || '',
+        lrc: it.lrc || (sid ? FALLBACK_LRC + encodeURIComponent(sid) : ''),
+      };
+    });
 }
 
 async function fromNcm(ctx, api, id, cookie, level, limit) {
@@ -124,7 +134,7 @@ async function fromNcm(ctx, api, id, cookie, level, limit) {
       artist: artists.map((a) => a && a.name).filter(Boolean).join(' / '),
       url: byId.get(String(s.id)) || '',
       cover: album.picUrl || '',
-      lrc: lyricMap.get(String(s.id)) || '',
+      lrc: lyricMap.get(String(s.id)) || (s.id ? FALLBACK_LRC + encodeURIComponent(s.id) : ''),
     };
   });
 }

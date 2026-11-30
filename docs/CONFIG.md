@@ -61,6 +61,11 @@ widgets:
 | `plugin-jellyfin` | 正在播放的会话 | `url` `apiKey` `limit` `refresh` |
 | `plugin-uptime` | Uptime Kuma 状态页 | `url` `slug` `onlyDown` `refresh` |
 | `plugin-dnscheck` | 解析 / 证书检查 | `domains`:[{name,expect}] `port` `refresh` |
+| `plugin-exchange` | 主要货币换算 | `base` `targets` `amount` `refresh` |
+| `plugin-crypto` | 加密货币价格 / 24h / 市值 | `ids` `limit` `refresh` |
+| `plugin-hackernews` | Hacker News 首页头条 | `limit` `minPoints` `refresh` |
+| `plugin-github-user` | GitHub 用户资料 | `user` `token` `refresh` |
+| `plugin-npm` | npm 包版本 / 许可证 / 体积 | `package` `refresh` |
 
 ### 导航书签的图标
 

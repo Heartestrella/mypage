@@ -34,6 +34,10 @@ curl -sI http://127.0.0.1:3000/login/qr/key | grep -i access-control
 3. 点「扫码登录网易云」，用网易云音乐 App 扫码；
 4. 状态依次是「等待扫码」→「已扫码，请在手机上确认」→「登录成功，Cookie 已填入」。
 
+如果「接口地址」还是空的或还是 Meting 地址，点扫码会先自动探测本机 `http://127.0.0.1:3000`、`http://localhost:3000`（非 localhost 时再试当前主机的 3000 端口）。找到 NCM API 后自动填进「接口地址」；也可以点「检测本机接口」单独探测。
+
+> GitHub Pages 是 HTTPS，浏览器可能因为 Mixed Content / Private Network Access 拒绝访问 `http://127.0.0.1:3000`。这种部署请用 Go 版同源地址，或给 NCM API 套一层 HTTPS 反向代理，再填 HTTPS 地址。
+
 登录成功后设置页会：
 
 - 把返回的 Cookie 写进 `cookie` 字段；
@@ -63,8 +67,16 @@ Cookie 会以明文保存在 Go 版的 `config.yaml` 或静态版的 `localStora
 
 歌词面板点播放条的「词」展开。歌词来源：
 
-- `meting`：Meting 的 `type=lrc` 返回 LRC 地址，前端 `fetch` 文本；
-- `ncm`：插件请求 `/lyric?id=...`，取 `lrc.lyric`，当前抓前 12 首，避免几十个请求把自建 API 打满。
+- `meting`：Meting 的 `type=lrc` 返回 LRC 地址，前端按需 `fetch` 文本；
+- `ncm`：插件先请求 `/lyric?id=...`，取 `lrc.lyric`；前 12 首直接取，其余曲目只带懒加载 LRC 地址，避免几十个请求把自建 API 打满；
+- 兜底：如果 Meting 没给 `lrc`，或 NCM `/lyric` 没返回文本，插件会把 `https://api.injahow.cn/meting/?server=netease&type=lrc&id=<歌曲ID>` 填进 `lrc`，前端打开歌词时再取。
+
+歌词面板支持两种显示模式，点面板右上角按钮切换：
+
+- 「右侧全屏」：固定贴右侧、占满视口高度，桌面宽度 `min(460px, 100vw)`，移动端 `100vw`；播放条会缩到左侧，移动端被面板覆盖；
+- 「小窗」：贴在播放条上方的浮层，高度 `min(40vh, 360px)`，适合边浏览边看词。
+
+按钮文案会在「右侧全屏」和「小窗」之间切换，状态存在 `body.lyrics-full` 上。
 
 解析和滚动使用 [Lyrica](https://github.com/mahan-ameri/lyrica.js)，MIT 许可，已把压缩版放在：
 
@@ -73,7 +85,7 @@ web/vendor/lyrica.min.js
 static/vendor/lyrica.min.js
 ```
 
-两处都带 `lyrica.LICENSE`。Lyrica 负责行级同步、自动滚动、滚轮 / 触摸滚动和点击行跳转；纯音乐（LRC 里只有“纯音乐”或制作人员信息）显示「纯音乐，请欣赏」，不渲染空行。
+两处都带 `lyrica.LICENSE`。Lyrica 负责行级同步、自动滚动、滚轮 / 触摸滚动和点击行跳转。渲染前会去掉「作词 / 作曲 / 制作人 / 吉他1」这类制作人员行；如果第一句真实歌词晚于 0.5 秒，会补一条 `[00:00.00]♪ 前奏`，避免面板一打开只看到制作名单。纯音乐（LRC 里只有“纯音乐”或制作人员信息）显示「纯音乐，请欣赏」，不渲染空行。
 
 歌词面板每次换曲会换一个干净容器，避免上一首的 Lyrica 实例继续写入；当前实现不做逐字歌词、双语翻译和桌面歌词。
 
@@ -101,8 +113,8 @@ widgets:
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| 点扫码提示“需要自建 NCM API” | `api` 为空或是 Meting 地址 | 换成自建 NCM API 根地址 |
+| 点扫码提示“需要自建 NCM API” | 本机没探测到 NCM API | 先启动 NeteaseCloudMusicApi，再点「检测本机接口」；HTTPS 页面要填 HTTPS 接口 |
 | 二维码不出来 / CORS 报错 | NCM API 没开跨域，或地址浏览器访问不到 | 检查 `Access-Control-Allow-Origin`，换局域网 IP |
 | 登录成功但没歌单 | 账号没有公开歌单，或 Cookie 很快失效 | 重新扫码；确认 `/user/playlist` 能返回数据 |
-| 歌能播但没歌词 | 该曲目没有 LRC，或排在第 12 首之后 | 换曲目；需要全量歌词可自行调大插件里的抓取范围 |
+| 歌能播但没歌词 | 该曲目没有 LRC，或 Meting / NCM 的 LRC 地址失效 | 先打开一次歌词触发懒加载；仍失败就换曲目或换 Meting 接口 |
 | 播放条不出现 | 当前没有任何可播放曲目 | 看卡片底部提示，确认接口不是只返回试听 / 无版权 |

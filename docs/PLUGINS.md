@@ -136,6 +136,11 @@ widgets:
 | `uptime.py` | Uptime Kuma 状态页心跳与 24 小时可用率 |
 | `dnscheck.py` | 域名 A/AAAA 解析、期望 IP 对比、HTTPS 证书剩余天数 |
 | `music.py` | 网易云歌单播放器 |
+| `exchange.py` | 汇率换算（currency-api） |
+| `crypto.py` | 加密货币价格、24h 涨跌、市值（Coinlore） |
+| `hackernews.py` | Hacker News 首页头条（Algolia） |
+| `github_user.py` | GitHub 用户资料 |
+| `npm.py` | npm 包版本 / 许可证 / 体积 |
 
 ![Python 插件](preview-plugins.png)
 

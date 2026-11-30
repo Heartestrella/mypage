@@ -18,7 +18,7 @@
 - **JS 插件**：同源 ES module，默认在 Web Worker 中执行，支持键值、图表、表格、列表、文本、播放器、HTML 视图；设置项由插件自己声明。
 - 网易云歌单播放器：在「设置 → 插件」添加后填歌单 ID 即可，免登录走 Meting 公共接口（需对方允许 CORS）；接自建 NeteaseCloudMusicApi 后可扫码登录，自动填入 Cookie 并绑定「我喜欢的音乐」。
 - 主内容底部有全局播放条，支持上一首 / 播放 / 下一首 / 进度 / 歌词面板；歌词用 MIT 许可的 Lyrica 滚动高亮。
-- GitHub 仓库卡、农历 / 节气 / 倒计时，都是零配置或一个参数。
+- GitHub 仓库 / 用户、汇率、加密货币、Hacker News、npm 包、农历 / 节气 / 倒计时等内置插件，多数零配置或一个参数。
 - 插件商店：设置里的目录默认读 `plugins/store.json`，换地址就能接远程清单，见 [PLUGIN-STORE.md](PLUGIN-STORE.md)。
 - API 失败兜底：接口不可用时读取本地 `fixtures/*.json`，标记为“本地示例”。
 - 主题、皮肤、字体、字号、列数、自定义 CSS，全部保存在 `localStorage`。

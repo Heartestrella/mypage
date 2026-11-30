@@ -172,6 +172,34 @@
       size: 'large',
       options: { adapter: 'meting', api: 'https://api.injahow.cn/meting/', limit: 50, list: true, refresh: 3600 },
     },
+    {
+      name: '汇率',
+      description: 'USD / CNY / EUR 等主要货币换算，currency-api 免密钥。',
+      url: './plugins/exchange.js',
+      icon: '¤',
+      options: { base: 'USD', targets: 'CNY,JPY,EUR,GBP,HKD', amount: 1, refresh: 900 },
+    },
+    {
+      name: '加密货币',
+      description: 'BTC / ETH / SOL / LINK 价格、24h 涨跌和市值。',
+      url: './plugins/crypto.js',
+      icon: '₿',
+      options: { ids: '90,80,48543,2751', limit: 3, refresh: 300 },
+    },
+    {
+      name: 'Hacker News',
+      description: 'HN 首页头条、分数和评论数。',
+      url: './plugins/hackernews.js',
+      icon: 'Y',
+      options: { limit: 8, minPoints: 0, refresh: 600 },
+    },
+    {
+      name: 'GitHub 用户',
+      description: '仓库数、关注者、简介和加入时间。',
+      url: './plugins/github-user.js',
+      icon: '◉',
+      options: { refresh: 1800 },
+    },
   ];
 
   const STATIC_PRESETS = [
@@ -850,7 +878,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.7-static';
+      state.version = '0.8-static';
       applySavedCss();
       applyConfig();
       renderAll();
@@ -2326,6 +2354,7 @@
             <img data-pd-lyrics-cover alt="" referrerpolicy="no-referrer">
             <div><strong data-pd-lyrics-title>—</strong><span data-pd-lyrics-artist></span></div>
           </div>
+          <button type="button" class="pd-lyrics-mode" data-pd-lyrics-mode title="切换歌词显示" aria-label="切换到右侧全屏歌词" aria-pressed="false">右侧全屏</button>
           <button type="button" class="pd-close" data-pd-lyrics-close title="收起歌词" aria-label="收起歌词">✕</button>
         </div>
         <div class="pd-lyrics-scroll" data-pd-lyrics-box></div>
@@ -2393,6 +2422,7 @@
     dockEl._st = null;
     dockKey = '';
     document.body.classList.remove('has-dock');
+    document.body.classList.remove('lyrics-full');
     toggleDockLyrics(false);
   }
 
@@ -2406,6 +2436,7 @@
     q('[data-pd-next]').onclick = () => { const s = st(); if (s) loadTrack(s, s.index + 1, true); };
     q('[data-pd-art]').onclick = () => toggleDockLyrics();
     q('[data-pd-lyrics-toggle]').onclick = () => toggleDockLyrics();
+    q('[data-pd-lyrics-mode]').onclick = () => toggleDockLyricsMode();
     q('[data-pd-lyrics-close]').onclick = () => toggleDockLyrics(false);
     q('[data-pd-close]').onclick = () => dropDock(st());
     const seek = q('[data-pd-seek]');
@@ -2470,16 +2501,79 @@
     if (durEl) durEl.textContent = dur ? fmtClock(dur) : '--:--';
   }
 
+  function setDockLyricsMode(mode) {
+    if (!dockEl) return;
+    const panel = dockEl.querySelector('[data-pd-lyrics]');
+    if (!panel) return;
+    const full = mode === 'full';
+    panel.classList.toggle('full', full);
+    document.body.classList.toggle('lyrics-full', full && !panel.hidden);
+    const btn = dockEl.querySelector('[data-pd-lyrics-mode]');
+    if (btn) {
+      btn.textContent = full ? '小窗' : '右侧全屏';
+      btn.title = full ? '切换到小窗歌词' : '切换到全屏歌词';
+      btn.setAttribute('aria-label', btn.title);
+      btn.setAttribute('aria-pressed', full ? 'true' : 'false');
+    }
+  }
+
+  function toggleDockLyricsMode() {
+    if (!dockEl) return;
+    const panel = dockEl.querySelector('[data-pd-lyrics]');
+    if (!panel || panel.hidden) return;
+    setDockLyricsMode(panel.classList.contains('full') ? 'small' : 'full');
+  }
+
   function toggleDockLyrics(force) {
     if (!dockEl) return;
     const box = dockEl.querySelector('[data-pd-lyrics]');
     if (!box) return;
     const open = force === undefined ? box.hidden : !!force;
     box.hidden = !open;
+    if (open) setDockLyricsMode(box.classList.contains('full') ? 'full' : 'small');
+    else document.body.classList.remove('lyrics-full');
     const btn = dockEl.querySelector('[data-pd-lyrics-toggle]');
     if (btn) btn.classList.toggle('active', open);
     if (open) renderDockLyrics(dockEl._st);
     else if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } lyricInst = null; }
+  }
+
+  const LRC_CREDIT_LABELS = new Set([
+    '演唱', '作词', '作曲', '原唱', '音乐总监', '音响总监', '音乐设计', '制作人', '改编编曲', '编曲',
+    '混音', '母带', '录音', '和音', '和声', '吉他', '贝斯', '鼓', '键盘', '手碟', 'PGM', '长号',
+    '萨克斯', '小号', '弦乐', '中国鼓', 'Program', 'OP', 'SP', '监制', '出品', '发行', '统筹',
+    '企划', '封面', '人声', '合声', '制作助理', '艺人统筹', '宣传', '文案', 'MV', '导演', '剪辑',
+    '摄影', '美术', '造型', '化妆', '发型', '舞蹈', '编舞', '乐队队长',
+  ]);
+
+  function lrcCreditText(text) {
+    const m = String(text || '').match(/^([^:：]{1,24})\s*[:：]/);
+    if (!m) return false;
+    const label = m[1].split(/[\/／]/)[0].trim().replace(/\d+$/, '');
+    return LRC_CREDIT_LABELS.has(label);
+  }
+
+  function lrcTime(line) {
+    const m = String(line || '').match(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/);
+    if (!m) return null;
+    const frac = m[3] ? Number(`0.${m[3].padEnd(3, '0').slice(0, 3)}`) : 0;
+    return Number(m[1]) * 60 + Number(m[2]) + frac;
+  }
+
+  function cleanLrc(raw) {
+    const lines = String(raw || '').replace(/\r/g, '').split('\n');
+    const kept = [];
+    for (const line of lines) {
+      const m = line.match(/^((?:\[[^\]]+\])+)\s*(.*)$/);
+      if (m && lrcCreditText(m[2])) continue;
+      if (line.trim()) kept.push(line.trimEnd());
+    }
+    if (!kept.length) return raw;
+    const first = kept.map(lrcTime).find((v) => v != null);
+    if (first != null && first > 0.5 && !/纯音乐/.test(kept.join('\n'))) {
+      kept.unshift('[00:00.00]♪ 前奏');
+    }
+    return kept.join('\n');
   }
 
   async function renderDockLyrics(st) {
@@ -2510,6 +2604,7 @@
       }
     }
     if (seq !== lyricSeq) return;
+    lrc = cleanLrc(lrc);
     const rows = lrc
       .replace(/\[[^\]]*\]/g, '')
       .split(/\r?\n/)
@@ -2529,6 +2624,10 @@
         containerElement: box,
         animations: { type: 'scroll', autoScroll: true, wheelScroll: true, touchScroll: true, changeOnclick: true, activeLineAlignment: 'center' },
       });
+      // Lyrica 只在 play / seeked 时启动同步；如果打开歌词时已经在播，补发一次
+      if (!st.audio.paused) {
+        try { st.audio.dispatchEvent(new Event('play')); } catch (_) { /* ignore */ }
+      }
     } catch (_) {
       box.textContent = lrc;
     }
@@ -2921,14 +3020,65 @@
     if (ncmPoll) { clearInterval(ncmPoll); ncmPoll = null; }
   }
 
-  async function fetchJsonLoose(url) {
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
-    const text = await res.text();
-    let data;
-    try { data = JSON.parse(text); }
-    catch (_) { throw new Error(`接口返回的不是 JSON（HTTP ${res.status}）`); }
-    if (!res.ok) throw new Error((data && (data.message || data.msg)) || `HTTP ${res.status}`);
-    return data;
+  async function fetchJsonLoose(url, timeout = 8000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
+    try {
+      const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal });
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); }
+      catch (_) { throw new Error(`接口返回的不是 JSON（HTTP ${res.status}）`); }
+      if (!res.ok) throw new Error((data && (data.message || data.msg)) || `HTTP ${res.status}`);
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function ncmCandidates() {
+    const out = [];
+    const add = (url) => {
+      const u = String(url || '').trim().replace(/\/+$/, '');
+      if (u && !out.includes(u)) out.push(u);
+    };
+    const host = location.hostname;
+    add('http://127.0.0.1:3000');
+    add('http://localhost:3000');
+    if (host && host !== '127.0.0.1' && host !== 'localhost' && !host.endsWith('.github.io') && !host.endsWith('.pages.dev')) {
+      add(`${location.protocol === 'https:' ? 'https:' : 'http:'}//${host}:3000`);
+    }
+    return out;
+  }
+
+  async function detectNcmApi() {
+    for (const base of ncmCandidates()) {
+      try {
+        const data = await fetchJsonLoose(`${base}/login/qr/key?timestamp=${Date.now()}`, 2500);
+        const key = (data && ((data.data && data.data.unikey) || data.unikey)) || '';
+        if (key) return base;
+      } catch (_) { /* 继续试下一个 */ }
+    }
+    return '';
+  }
+
+  async function detectNcmFromButton(btn) {
+    const wrap = btn.closest('.ncm-login');
+    const body = $('#modalBody');
+    const apiInput = body && body.querySelector('[data-field="api"]');
+    const line = wrap && wrap.querySelector('[data-ncm-detect-status]');
+    btn.disabled = true;
+    if (line) line.textContent = '正在检测 127.0.0.1:3000 / localhost:3000…';
+    const api = await detectNcmApi();
+    if (api && apiInput) {
+      apiInput.value = api;
+      apiInput.dispatchEvent(new Event('input', { bubbles: true }));
+      if (line) line.textContent = `已发现 ${api}，现在可以扫码登录`;
+      toast('已发现本机网易云 API');
+    } else if (line) {
+      line.textContent = '没有发现。请先启动 NeteaseCloudMusicApi；HTTPS 页面需要 HTTPS 接口地址。';
+    }
+    btn.disabled = false;
   }
 
   async function startNcmLogin(btn) {
@@ -2940,22 +3090,34 @@
     const adapterInput = body && body.querySelector('[data-field="adapter"]');
     const wrap = btn.closest('.ncm-login');
     const box = wrap && wrap.querySelector('[data-ncm-box]');
-    const api = String(apiInput?.value || '').trim().replace(/\/+$/, '');
-    if (!api || /meting/i.test(api)) {
-      toast('扫码登录需要把接口地址填成自建 NeteaseCloudMusicApi', 'err');
-      return;
-    }
+    let api = String(apiInput?.value || '').trim().replace(/\/+$/, '');
     if (!box) return;
     const status = (text) => {
       box.innerHTML = `<div class="ncm-status">${esc(text)}</div>`;
     };
     btn.disabled = true;
+    if (!api || /meting/i.test(api)) {
+      status('正在查找本机 NeteaseCloudMusicApi…');
+      api = await detectNcmApi();
+      if (!api) {
+        const httpsHint = location.protocol === 'https:'
+          ? '当前页面是 HTTPS，浏览器会拦截 http://127.0.0.1:3000；请用 Go 版同源地址，或给 NCM API 配 HTTPS 反向代理。'
+          : '先运行 docker run -d -p 3000:3000 binaryify/netease_cloud_music_api，再点扫码；也可以手动填写接口地址。';
+        status(`没有发现本机 NCM API。${httpsHint}`);
+        btn.disabled = false;
+        return;
+      }
+      if (apiInput) {
+        apiInput.value = api;
+        apiInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
     status('正在获取二维码…');
     try {
-      const keyData = await fetchJsonLoose(`${api}/login/qr/key?timestamp=${Date.now()}`);
+      const keyData = await fetchJsonLoose(`${api}/login/qr/key?timestamp=${Date.now()}`, 8000);
       const key = (keyData.data && keyData.data.unikey) || keyData.unikey;
       if (!key) throw new Error('接口没有返回二维码 key');
-      const qrData = await fetchJsonLoose(`${api}/login/qr/create?key=${encodeURIComponent(key)}&qrimg=true&timestamp=${Date.now()}`);
+      const qrData = await fetchJsonLoose(`${api}/login/qr/create?key=${encodeURIComponent(key)}&qrimg=true&timestamp=${Date.now()}`, 8000);
       const qrimg = (qrData.data && qrData.data.qrimg) || qrData.qrimg;
       if (!qrimg) throw new Error('接口没有返回二维码图片');
       box.innerHTML = `<div class="ncm-qr"><img src="${esc(qrimg)}" alt="网易云音乐登录二维码"></div><div class="ncm-status" data-ncm-status>请用网易云音乐 App 扫码</div>`;
@@ -2964,7 +3126,7 @@
         if (busy) return;
         busy = true;
         try {
-          const check = await fetchJsonLoose(`${api}/login/qr/check?key=${encodeURIComponent(key)}&timestamp=${Date.now()}`);
+          const check = await fetchJsonLoose(`${api}/login/qr/check?key=${encodeURIComponent(key)}&timestamp=${Date.now()}`, 8000);
           const code = Number(check.code);
           const line = box.querySelector('[data-ncm-status]');
           if (code === 802 && line) line.textContent = '已扫码，请在手机上确认';
@@ -2978,10 +3140,10 @@
             let msg = cookie ? '登录成功，Cookie 已填入' : '登录成功，但没有拿到 Cookie';
             try {
               const ck = `cookie=${encodeURIComponent(cookie)}`;
-              const acc = await fetchJsonLoose(`${api}/user/account?${ck}`);
+              const acc = await fetchJsonLoose(`${api}/user/account?${ck}`, 8000);
               const uid = (acc.profile && acc.profile.userId) || (acc.account && acc.account.id);
               if (uid) {
-                const list = await fetchJsonLoose(`${api}/user/playlist?uid=${encodeURIComponent(uid)}&limit=1000&${ck}`);
+                const list = await fetchJsonLoose(`${api}/user/playlist?uid=${encodeURIComponent(uid)}&limit=1000&${ck}`, 8000);
                 const arr = (list && list.playlist) || [];
                 const liked = arr.find((p) => Number(p.specialType) === 5) || arr[0];
                 if (liked && playlistInput) {
@@ -3501,6 +3663,8 @@
     $('#modalBody').addEventListener('click', (e) => {
       const ncmBtn = e.target.closest('[data-ncm-login]');
       if (ncmBtn) { startNcmLogin(ncmBtn); return; }
+      const detectBtn = e.target.closest('[data-ncm-detect]');
+      if (detectBtn) { detectNcmFromButton(detectBtn); return; }
       const presetBtn = e.target.closest('.preset');
       if (presetBtn) {
         const preset = presetOf(presetBtn.dataset.type);

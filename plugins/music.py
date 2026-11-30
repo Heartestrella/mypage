@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PLUGIN_META: {"name": "music", "title": "网易云歌单", "description": "填歌单链接或 ID 即可播放；自建 NeteaseCloudMusicApi 后可扫码登录，自动获取 Cookie 并绑定「我喜欢的音乐」", "size": "large", "refresh": 3600, "fields": [{"key": "playlist", "label": "歌单链接 / ID", "placeholder": "https://music.163.com/#/playlist?id=24381616", "hint": "复制分享链接或只填数字 ID"}, {"key": "adapter", "label": "接口类型", "type": "select", "default": "meting", "options": [{"value": "meting", "label": "Meting（免登录）"}, {"value": "ncm", "label": "NeteaseCloudMusicApi（可登录）"}]}, {"key": "api", "label": "接口地址", "placeholder": "https://api.injahow.cn/meting/", "hint": "默认用公共 Meting，可换成自建实例"}, {"key": "cookie", "label": "网易云 Cookie", "placeholder": "MUSIC_U=...", "hint": "仅 NeteaseCloudMusicApi 模式使用，可扫码自动填，读私密歌单时必填"}, {"key": "autoBind", "label": "自动绑定歌单", "type": "switch", "default": true, "hint": "填了 Cookie 且歌单留空时，自动读取「我喜欢的音乐」"}, {"key": "level", "label": "音质", "type": "select", "default": "standard", "options": [{"value": "standard", "label": "标准"}, {"value": "higher", "label": "较高"}, {"value": "exhigh", "label": "极高"}]}, {"key": "limit", "label": "最多曲目", "type": "number", "default": 50}, {"key": "list", "label": "显示歌单列表", "type": "switch", "default": true}], "defaultOptions": {"adapter": "meting", "api": "https://api.injahow.cn/meting/", "level": "standard", "limit": 50, "list": true, "autoBind": true}, "settingsHtml": "<div class=\"ncm-login\">\n  <p class=\"css-hint\">只填歌单 ID 也能用。要读账号歌单，把接口地址换成自建 NeteaseCloudMusicApi，然后扫码登录：自动写入 Cookie，并绑定「我喜欢的音乐」。</p>\n  <button type=\"button\" class=\"btn tiny\" data-ncm-login>扫码登录网易云</button>\n  <div class=\"ncm-box\" data-ncm-box></div>\n</div>"}
+# PLUGIN_META: {"name": "music", "title": "网易云歌单", "description": "填歌单链接或 ID 即可播放；自建 NeteaseCloudMusicApi 后可扫码登录，自动获取 Cookie 并绑定「我喜欢的音乐」", "size": "large", "refresh": 3600, "fields": [{"key": "playlist", "label": "歌单链接 / ID", "placeholder": "https://music.163.com/#/playlist?id=24381616", "hint": "复制分享链接或只填数字 ID"}, {"key": "adapter", "label": "接口类型", "type": "select", "default": "meting", "options": [{"value": "meting", "label": "Meting（免登录）"}, {"value": "ncm", "label": "NeteaseCloudMusicApi（可登录）"}]}, {"key": "api", "label": "接口地址", "placeholder": "https://api.injahow.cn/meting/", "hint": "默认用公共 Meting，可换成自建实例"}, {"key": "cookie", "label": "网易云 Cookie", "placeholder": "MUSIC_U=...", "hint": "仅 NeteaseCloudMusicApi 模式使用，可扫码自动填，读私密歌单时必填"}, {"key": "autoBind", "label": "自动绑定歌单", "type": "switch", "default": true, "hint": "填了 Cookie 且歌单留空时，自动读取「我喜欢的音乐」"}, {"key": "level", "label": "音质", "type": "select", "default": "standard", "options": [{"value": "standard", "label": "标准"}, {"value": "higher", "label": "较高"}, {"value": "exhigh", "label": "极高"}]}, {"key": "limit", "label": "最多曲目", "type": "number", "default": 50}, {"key": "list", "label": "显示歌单列表", "type": "switch", "default": true}], "defaultOptions": {"adapter": "meting", "api": "https://api.injahow.cn/meting/", "level": "standard", "limit": 50, "list": true, "autoBind": true}, "settingsHtml": "<div class=\"ncm-login\">\n  <p class=\"css-hint\">只填歌单 ID 也能用。要读账号歌单，把接口地址换成自建 NeteaseCloudMusicApi，然后扫码登录：自动写入 Cookie，并绑定「我喜欢的音乐」。</p>\n  <div class=\"ncm-tools\">\n    <button type=\"button\" class=\"btn tiny\" data-ncm-login>扫码登录网易云</button>\n    <button type=\"button\" class=\"btn tiny ghost\" data-ncm-detect>检测本机接口</button>\n  </div>\n  <div class=\"ncm-status\" data-ncm-detect-status></div>\n  <div class=\"ncm-box\" data-ncm-box></div>\n</div>"}
 """网易云歌单：抓歌单 + 取播放地址。
 
 免登录走 Meting 公共接口（服务端请求，无 CORS 限制）；
@@ -15,6 +15,7 @@ import urllib.request
 UA = "Mozilla/5.0 (compatible; go-homepage/1.0)"
 TIMEOUT = 8
 DEFAULT_API = "https://api.injahow.cn/meting/"
+FALLBACK_LRC = "https://api.injahow.cn/meting/?server=netease&type=lrc&id="
 
 
 def get_json(url: str, cookie: str = "") -> object:
@@ -53,12 +54,15 @@ def from_meting(api: str, pid: str) -> list:
     for item in data or []:
         if not isinstance(item, dict):
             continue
+        m = re.search(r"[?&]id=([^&]+)", str(item.get("url") or ""))
+        sid = str(item.get("id") or (m.group(1) if m else ""))
         tracks.append({
+            "id": sid,
             "name": item.get("name") or item.get("title") or "",
             "artist": item.get("artist") or item.get("author") or "",
             "url": item.get("url") or "",
             "cover": item.get("pic") or item.get("cover") or "",
-            "lrc": item.get("lrc") or "",
+            "lrc": item.get("lrc") or ((FALLBACK_LRC + urllib.parse.quote(sid)) if sid else ""),
         })
     return tracks
 
@@ -110,7 +114,7 @@ def from_ncm(api: str, pid: str, cookie: str, level: str, limit: int) -> list:
             "artist": " / ".join(a.get("name") or "" for a in artists if a),
             "url": by_id.get(sid) or "",
             "cover": album.get("picUrl") or "",
-            "lrc": lyrics.get(sid, ""),
+            "lrc": lyrics.get(sid, "") or ((FALLBACK_LRC + urllib.parse.quote(sid)) if sid else ""),
         })
     return tracks
 
