@@ -51,6 +51,7 @@ docker run -d --name homepage -p 8080:8080 \
 | --- | --- |
 | [配置与组件](docs/CONFIG.md) | 全局配置、组件参数、自定义 API、图表、字体、自定义 CSS |
 | [插件规范](docs/PLUGIN-SPEC.md) | 正式 spec 1.0：JS / Python 契约、视图、存储、动作、清单和审查清单 |
+| [插件审核](docs/PLUGIN-REVIEW.md) | PR 流程、CI 检查、人工审查、Copilot / CodeQL 的边界 |
 | [Python 插件](docs/PLUGINS.md) | 插件目录、元信息、stdin/stdout 协议、输出视图 |
 | [开发与部署](docs/DEVELOPMENT.md) | 目录结构、HTTP API、systemd / Docker / Nginx、发布流程 |
 | [插件商店](docs/PLUGIN-STORE.md) | 清单格式、发布流程、GitHub / jsDelivr / Cloudflare 怎么选 |

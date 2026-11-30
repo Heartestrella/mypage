@@ -1,0 +1,46 @@
+name: Plugin review
+
+on:
+  pull_request:
+    paths:
+      - "static/plugins/**"
+      - "static/js/plugin-worker.js"
+      - "scripts/check-plugins.mjs"
+      - "docs/PLUGIN-SPEC.md"
+      - "docs/PLUGIN-STORE.md"
+      - ".github/workflows/plugin-review.yml"
+      - ".github/pull_request_template.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-review:
+    name: Manifest & plugin static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check official plugin manifest and sources
+        run: node scripts/check-plugins.mjs
+
+      - name: Reject whitespace errors in the diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git diff --check "origin/${BASE_REF}...HEAD"
+
+      - name: Show review boundary
+        run: |
+          echo "Static checks passed. A maintainer still needs to review:"
+          echo "- network domains and data sent"
+          echo "- html view / secrets / storage use"
+          echo "- desktop and mobile install + render"

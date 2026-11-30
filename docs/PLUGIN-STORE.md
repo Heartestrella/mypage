@@ -77,8 +77,10 @@
 
 ## 发布一个插件
 
+完整审核流程见 [`PLUGIN-REVIEW.md`](PLUGIN-REVIEW.md)；发布者需按 `.github/pull_request_template.md` 提 PR。
+
 1. 在 `static/plugins/` 新建 `<id>.js`，按 `PLUGIN-SPEC.md` 导出 `run(ctx)`；
-2. 本地 `node --check static/plugins/<id>.js`；
+2. 本地 `node scripts/check-plugins.mjs` 和 `node --check static/plugins/<id>.js`；
 3. 在 `static/plugins/store.json` 的 `plugins` 数组里加条目，写 `version` / `author` / `official` / `engine`；
 4. 在 `static/index.html` 打开页面，从「设置 → 插件」实际安装并打开卡片验证；
 5. 更新 `updated`，提交并推送 `main`；Pages 自动部署；

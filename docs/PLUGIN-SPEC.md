@@ -199,6 +199,8 @@ return {
 
 ## 10. 官方审查清单
 
+发布、CI 和人工审核流程见 [`PLUGIN-REVIEW.md`](PLUGIN-REVIEW.md)。自动化检查命令：`node scripts/check-plugins.mjs`。
+
 - [ ] `node --check` 通过，ES module 可被浏览器 `import()`；
 - [ ] `id` / `name` / `run` 齐全，设置项有默认值；
 - [ ] 不操作 DOM、不读取页面私有状态、不写 Cookie；
