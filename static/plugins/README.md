@@ -1,5 +1,7 @@
 # JS 插件协议
 
+正式规范见 [`docs/PLUGIN-SPEC.md`](../../docs/PLUGIN-SPEC.md)，本文是快速上手版。
+
 插件是**同源 ES module**，默认在 `static/js/plugin-worker.js` 的 Web Worker 中执行。插件不操作 DOM，只返回结构化数据，由首页统一渲染。
 
 ```js
@@ -29,6 +31,10 @@ export default {
 | `ctx.options` | 卡片编辑器里的选项 |
 | `await ctx.fetchJson(url, options)` | CORS JSON 请求，15 秒超时 |
 | `await ctx.storageEstimate()` | `navigator.storage.estimate()` 结果 |
+| `await ctx.storage.get(key, fallback)` | 读取插件存储，按 JSON 解析 |
+| `await ctx.storage.set(key, value)` | 写入插件存储，单值上限 100KB |
+| `await ctx.storage.remove(key)` | 删除一个插件存储键 |
+| `await ctx.storage.keys(prefix)` | 列出插件存储键 |
 | `ctx.pickPath(obj, 'a.b.0.c')` | 点路径取值，`#` 取数组/对象长度 |
 | `ctx.fmtBytes(n)` | 字节格式化 |
 | `ctx.sleep(ms)` | Promise 延时 |
@@ -85,17 +91,24 @@ const action = ctx.options.__action; // 'pause'
 const target = ctx.options.__payload?.id;
 ```
 
-## 插件商店
+## 官方插件列表
 
-设置里的插件目录会优先读 `plugins/store.json`（同目录），没有就用内置列表。商店条目格式：
+设置里的插件目录会优先读 `plugins/store.json`（同目录），没有就用内置列表。清单是 **schema 2**：
 
 ```json
 {
+  "schema": 2,
+  "specVersion": "1.0",
+  "official": true,
+  "name": "mypage 官方插件列表",
+  "updated": "2026-11-30",
   "plugins": [
-    { "name": "GitHub 仓库", "description": "…", "icon": "⌥", "url": "./plugins/github.js", "size": "medium" }
+    { "id": "github", "name": "GitHub 仓库", "description": "…", "icon": "⌥", "url": "./plugins/github.js", "size": "medium", "version": "1.0.0", "author": "go-homepage", "official": true, "engine": "js" }
   ]
 }
 ```
+
+安装器会按 `pluginUrl` 识别已安装卡片，写入 `pluginVersion`，并在 URL 后追加 `?v=<version>`；清单版本变高时按钮变成「更新」，不会重复添加卡片。
 
 把 `url` 换成 jsDelivr 地址就能装远程插件，例如
 `https://cdn.jsdelivr.net/gh/<user>/<repo>@main/plugins/xxx.js`。

@@ -1,6 +1,6 @@
 {
-  "schema": 1,
-  "name": "mypage 插件商店",
+  "schema": 2,
+  "name": "mypage 官方插件列表",
   "updated": "2026-11-30",
   "plugins": [
     {
@@ -9,7 +9,11 @@
       "description": "stars / fork / issue / 最近提交 / 最新 Release，公共 API 免登录。",
       "icon": "⌥",
       "size": "medium",
-      "url": "./plugins/github.js"
+      "url": "./plugins/github.js",
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "lunar",
@@ -17,7 +21,11 @@
       "description": "农历、二十四节气、自定义倒计时，纯前端计算。",
       "icon": "☾",
       "size": "medium",
-      "url": "./plugins/lunar.js"
+      "url": "./plugins/lunar.js",
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "music",
@@ -32,7 +40,11 @@
         "limit": 50,
         "list": true,
         "refresh": 3600
-      }
+      },
+      "version": "1.1.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "npm",
@@ -43,21 +55,33 @@
       "options": {
         "package": "echarts",
         "refresh": 3600
-      }
+      },
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "sine",
       "name": "正弦波",
       "description": "本地生成正弦 / 余弦曲线，演示 chart 视图。",
       "icon": "∿",
-      "url": "./plugins/sine.js"
+      "url": "./plugins/sine.js",
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "storage",
       "name": "浏览器存储",
       "description": "navigator.storage.estimate() 的配额占用。",
       "icon": "▤",
-      "url": "./plugins/storage.js"
+      "url": "./plugins/storage.js",
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "exchange",
@@ -71,7 +95,11 @@
         "targets": "CNY,JPY,EUR,GBP,HKD",
         "amount": 1,
         "refresh": 900
-      }
+      },
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "crypto",
@@ -84,7 +112,11 @@
         "ids": "90,80,48543,2751",
         "limit": 3,
         "refresh": 300
-      }
+      },
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "hackernews",
@@ -97,7 +129,11 @@
         "limit": 8,
         "minPoints": 0,
         "refresh": 600
-      }
+      },
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "github-user",
@@ -108,7 +144,11 @@
       "url": "./plugins/github-user.js",
       "options": {
         "refresh": 1800
-      }
+      },
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     },
     {
       "id": "rss",
@@ -121,7 +161,162 @@
         "url": "https://sspai.com/feed",
         "limit": 6,
         "refresh": 600
+      },
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "worldclock",
+      "name": "世界时钟",
+      "description": "按 IANA 时区显示当地时间，支持自定义时区列表。",
+      "icon": "◷",
+      "size": "medium",
+      "url": "./plugins/worldclock.js",
+      "options": {
+        "zones": "Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York",
+        "refresh": 300
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "bookmarks",
+      "name": "快捷链接",
+      "description": "自定义快捷入口，每行「名称 | 地址 | 说明」，点击直达。",
+      "icon": "⌘",
+      "size": "medium",
+      "url": "./plugins/bookmarks.js",
+      "options": {
+        "links": "GitHub | https://github.com | 代码托管\nBilibili | https://www.bilibili.com | 视频\n知乎 | https://www.zhihu.com | 问答\nYouTube | https://www.youtube.com | 视频",
+        "refresh": 3600
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "ipinfo",
+      "name": "公网 IP",
+      "description": "查看公网 IP、归属地、运营商和时区，ipwho.is 免密钥。",
+      "icon": "◎",
+      "size": "medium",
+      "url": "./plugins/ipinfo.js",
+      "options": {
+        "refresh": 1800
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "quote",
+      "name": "每日一言",
+      "description": "hitokoto 随机句子，适合放在首页当一句轻量提醒。",
+      "icon": "“",
+      "size": "small",
+      "url": "./plugins/quote.js",
+      "options": {
+        "category": "d",
+        "refresh": 1800
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "github-trending",
+      "name": "GitHub 趋势",
+      "description": "最近创建、star 增长快的 GitHub 仓库。",
+      "icon": "↗",
+      "size": "medium",
+      "url": "./plugins/github-trending.js",
+      "options": {
+        "days": 7,
+        "limit": 6,
+        "refresh": 1800
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "pomodoro",
+      "name": "番茄钟",
+      "description": "专注 / 休息计时，状态写入插件存储，刷新页面可继续。",
+      "icon": "◔",
+      "size": "small",
+      "url": "./plugins/pomodoro.js",
+      "options": {
+        "focus": 25,
+        "rest": 5,
+        "refresh": 15
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "holidays",
+      "name": "公共假期",
+      "description": "Nager.Date 公共假日，显示接下来的节日和倒计时。",
+      "icon": "▤",
+      "size": "medium",
+      "url": "./plugins/holidays.js",
+      "options": {
+        "country": "CN",
+        "limit": 6,
+        "refresh": 86400
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "password",
+      "name": "随机密码",
+      "description": "本地生成高强度随机密码，可调长度和符号，不会上传。",
+      "icon": "⌘",
+      "size": "small",
+      "url": "./plugins/password.js",
+      "options": {
+        "length": 20,
+        "symbols": true,
+        "refresh": 3600
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "json",
+      "name": "JSON 格式化",
+      "description": "本地美化 / 压缩 JSON，适合调试接口返回。",
+      "icon": "{ }",
+      "size": "medium",
+      "url": "./plugins/json.js",
+      "options": {
+        "text": "{\"hello\":\"world\",\"items\":[1,2,3]}",
+        "refresh": 3600
       }
     }
-  ]
+  ],
+  "specVersion": "1.0",
+  "official": true,
+  "homepage": "https://github.com/Heartstrella/mypage",
+  "spec": "https://github.com/Heartstrella/mypage/blob/main/docs/PLUGIN-SPEC.md"
 }

@@ -61,8 +61,34 @@ async function fetchJson(url, options = {}) {
   }
 }
 
+const pendingHost = new Map();
+let hostSeq = 0;
+
+function hostRequest(type, payload = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++hostSeq;
+    pendingHost.set(id, { resolve, reject });
+    self.postMessage({ __host: true, id, type, ...payload });
+  });
+}
+
+const pluginStorage = {
+  get: (key, fallback = null) => hostRequest('storage.get', { key }).then((v) => (v == null ? fallback : v)),
+  set: (key, value) => hostRequest('storage.set', { key, value }),
+  remove: (key) => hostRequest('storage.remove', { key }),
+  keys: (prefix = '') => hostRequest('storage.keys', { prefix }),
+};
+
 self.onmessage = async (event) => {
   const payload = event.data || {};
+  if (payload.__hostReply) {
+    const pending = pendingHost.get(payload.id);
+    if (!pending) return;
+    pendingHost.delete(payload.id);
+    if (payload.ok) pending.resolve(payload.data);
+    else pending.reject(new Error(payload.error || '存储请求失败'));
+    return;
+  }
   try {
     const pluginUrl = String(payload.pluginUrl || '');
     if (!pluginUrl) throw new Error('插件地址为空');
@@ -90,6 +116,7 @@ self.onmessage = async (event) => {
         catch (_) { return null; }
       },
       sleep: (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))),
+      storage: pluginStorage,
     };
 
     const data = await plugin.run(ctx);

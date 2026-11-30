@@ -118,6 +118,7 @@
     cols: 4,
     version: '1.0.0',
     updatedAt: 0,
+    storeMeta: null,
   };
 
   // =========================================================
@@ -206,6 +207,72 @@
       url: './plugins/rss.js',
       icon: '◫',
       options: { url: 'https://sspai.com/feed', limit: 6, refresh: 600 },
+    },
+    {
+      name: '世界时钟',
+      description: '按 IANA 时区显示当地时间，支持自定义时区列表。',
+      url: './plugins/worldclock.js',
+      icon: '◷',
+      options: { zones: 'Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York', refresh: 300 },
+    },
+    {
+      name: '快捷链接',
+      description: '自定义快捷入口，每行「名称 | 地址 | 说明」，点击直达。',
+      url: './plugins/bookmarks.js',
+      icon: '⌘',
+      options: { refresh: 3600 },
+    },
+    {
+      name: '公网 IP',
+      description: '查看公网 IP、归属地、运营商和时区，ipwho.is 免密钥。',
+      url: './plugins/ipinfo.js',
+      icon: '◎',
+      options: { refresh: 1800 },
+    },
+    {
+      name: '每日一言',
+      description: 'hitokoto 随机句子，适合放在首页当一句轻量提醒。',
+      url: './plugins/quote.js',
+      icon: '“',
+      size: 'small',
+      options: { category: 'd', refresh: 1800 },
+    },
+    {
+      name: 'GitHub 趋势',
+      description: '最近创建、star 增长快的 GitHub 仓库。',
+      url: './plugins/github-trending.js',
+      icon: '↗',
+      options: { days: 7, limit: 6, refresh: 1800 },
+    },
+    {
+      name: '番茄钟',
+      description: '专注 / 休息计时，状态写入插件存储，刷新页面可继续。',
+      url: './plugins/pomodoro.js',
+      icon: '◔',
+      size: 'small',
+      options: { focus: 25, rest: 5, refresh: 15 },
+    },
+    {
+      name: '公共假期',
+      description: 'Nager.Date 公共假日，显示接下来的节日和倒计时。',
+      url: './plugins/holidays.js',
+      icon: '▤',
+      options: { country: 'CN', limit: 6, refresh: 86400 },
+    },
+    {
+      name: '随机密码',
+      description: '本地生成高强度随机密码，可调长度和符号，不会上传。',
+      url: './plugins/password.js',
+      icon: '⌘',
+      size: 'small',
+      options: { length: 20, symbols: true, refresh: 3600 },
+    },
+    {
+      name: 'JSON 格式化',
+      description: '本地美化 / 压缩 JSON，适合调试接口返回。',
+      url: './plugins/json.js',
+      icon: '{ }',
+      options: { text: '{"hello":"world","items":[1,2,3]}', refresh: 3600 },
     },
   ];
 
@@ -741,6 +808,27 @@
     };
   }
 
+  const PLUGIN_STORAGE_PREFIX = 'mypage.plugin.';
+
+  function pluginStorageKey(key) {
+    return `${PLUGIN_STORAGE_PREFIX}${String(key || '').trim()}`;
+  }
+
+  function readPluginStorage(key, fallback = null) {
+    try {
+      const raw = localStorage.getItem(pluginStorageKey(key));
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writePluginStorage(key, value) {
+    const raw = JSON.stringify(value);
+    if (raw.length > 100000) throw new Error('插件存储值超过 100KB');
+    localStorage.setItem(pluginStorageKey(key), raw);
+  }
+
   function pluginCtx(workerSide = false) {
     return {
       env: {
@@ -761,6 +849,23 @@
         catch (_) { return null; }
       },
       sleep: (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))),
+      storage: {
+        get: (key, fallback = null) => readPluginStorage(key, fallback),
+        set: (key, value) => { writePluginStorage(key, value); return value; },
+        remove: (key) => { localStorage.removeItem(pluginStorageKey(key)); return true; },
+        keys: (prefix = '') => {
+          const out = [];
+          const p = String(prefix || '');
+          for (let i = 0; i < localStorage.length; i += 1) {
+            const k = localStorage.key(i) || '';
+            if (k.startsWith(PLUGIN_STORAGE_PREFIX)) {
+              const name = k.slice(PLUGIN_STORAGE_PREFIX.length);
+              if (name.startsWith(p)) out.push(name);
+            }
+          }
+          return out.sort();
+        },
+      },
     };
   }
 
@@ -802,6 +907,29 @@
       }
       worker.onmessage = (event) => {
         const payload = event.data || {};
+        if (payload.__host) {
+          try {
+            let data;
+            if (payload.type === 'storage.get') data = readPluginStorage(payload.key, null);
+            else if (payload.type === 'storage.set') { writePluginStorage(payload.key, payload.value); data = true; }
+            else if (payload.type === 'storage.remove') { localStorage.removeItem(pluginStorageKey(payload.key)); data = true; }
+            else if (payload.type === 'storage.keys') {
+              data = [];
+              for (let i = 0; i < localStorage.length; i += 1) {
+                const k = localStorage.key(i) || '';
+                if (k.startsWith(PLUGIN_STORAGE_PREFIX)) {
+                  const name = k.slice(PLUGIN_STORAGE_PREFIX.length);
+                  if (name.startsWith(String(payload.prefix || ''))) data.push(name);
+                }
+              }
+              data.sort();
+            } else throw new Error('未知存储操作');
+            worker.postMessage({ __hostReply: true, id: payload.id, ok: true, data });
+          } catch (err) {
+            worker.postMessage({ __hostReply: true, id: payload.id, ok: false, error: err.message || String(err) });
+          }
+          return;
+        }
         if (payload.ok) {
           finish(resolve, { ...normalizePluginResult(payload.data), pluginRuntime: 'Worker' });
         } else {
@@ -885,7 +1013,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.8-static';
+      state.version = '0.9-static';
       applySavedCss();
       applyConfig();
       renderAll();
@@ -2314,7 +2442,7 @@
           <li class="pl-track${i === 0 ? ' active' : ''}" data-pl-track="${i}" role="button" tabindex="0"
               data-url="${esc(t.url)}" data-name="${esc(t.name || '')}"
               data-artist="${esc(t.artist || '')}" data-cover="${esc(t.cover || '')}"
-              data-lrc="${esc(t.lrc || '')}">
+              data-lrc="${esc(t.lrc || '')}" data-tlrc="${esc(t.tlrc || '')}">
             <span class="pl-idx">${i + 1}</span>
             <span class="pl-name-cell">${esc(t.name || '未知曲目')}</span>
             <span class="pl-artist-cell">${esc(t.artist || '')}</span>
@@ -2583,6 +2711,91 @@
     return kept.join('\n');
   }
 
+  function parseLrcEntries(raw) {
+    const out = [];
+    for (const line of String(raw || '').replace(/\r/g, '').split('\n')) {
+      const m = line.match(/^((?:\[[^\]]+\])+)\s*(.*)$/);
+      if (!m) continue;
+      const text = m[2].trim();
+      if (!text) continue;
+      const times = [...m[1].matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)]
+        .map((x) => Number(x[1]) * 60 + Number(x[2]) + (x[3] ? Number(`0.${x[3].padEnd(3, '0').slice(0, 3)}`) : 0));
+      for (const time of times) out.push({ time, text });
+    }
+    return out;
+  }
+
+  function buildBilingualLines(lrc, tlrc) {
+    const originals = parseLrcEntries(lrc).filter((e) => !lrcCreditText(e.text) && !/纯音乐/.test(e.text));
+    const translations = parseLrcEntries(tlrc).filter((e) => !lrcCreditText(e.text) && !/纯音乐/.test(e.text));
+    if (!originals.length || !translations.length) return [];
+    return originals.map((o) => {
+      let best = null;
+      let diff = 1.2;
+      for (const t of translations) {
+        const d = Math.abs(t.time - o.time);
+        if (d <= diff) { diff = d; best = t; }
+      }
+      return {
+        time: o.time,
+        text: o.text,
+        trans: best && best.text !== o.text ? best.text : '',
+      };
+    });
+  }
+
+  function renderBilingualLyrics(box, lines, st) {
+    box.classList.add('bilingual');
+    box.innerHTML = lines.map((line, i) => `
+      <div class="lyric" data-time="${line.time.toFixed(3)}" data-index="${i}">
+        <span class="lyric-orig">${esc(line.text)}</span>
+        ${line.trans ? `<span class="lyric-trans">${esc(line.trans)}</span>` : ''}
+      </div>`).join('');
+    const nodes = [...box.querySelectorAll('.lyric')];
+    let active = -1;
+    const sync = () => {
+      const cur = Number(st.audio.currentTime) || 0;
+      let idx = -1;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (lines[i].time <= cur + 0.05) idx = i;
+        else break;
+      }
+      if (idx === active) return;
+      active = idx;
+      nodes.forEach((node, i) => {
+        node.classList.toggle('active', i === idx);
+        node.classList.toggle('passed', i < idx);
+      });
+      const node = nodes[idx] || nodes[0];
+      if (node) {
+        const top = node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2;
+        box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    };
+    nodes.forEach((node, i) => {
+      node.onclick = () => {
+        st.audio.currentTime = lines[i].time;
+        sync();
+      };
+    });
+    sync();
+    const timer = setInterval(sync, 120);
+    lyricInst = { pause() { clearInterval(timer); } };
+  }
+
+  async function fetchLyricText(url, kind) {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error(String(res.status));
+    const raw = await res.text();
+    if (/^\s*\{/.test(raw)) {
+      try {
+        const data = JSON.parse(raw);
+        return String((kind === 'tlrc' ? data?.tlyric?.lyric : data?.lrc?.lyric) || '');
+      } catch (_) { return raw; }
+    }
+    return raw;
+  }
+
   async function renderDockLyrics(st) {
     if (!dockEl || !st || dockEl._st !== st) return;
     const oldBox = dockEl.querySelector('[data-pd-lyrics-box]');
@@ -2590,27 +2803,31 @@
     // 每次换一个干净的容器，避免上一首 Lyrica 实例继续写入
     const box = oldBox.cloneNode(false);
     oldBox.replaceWith(box);
+    if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } }
     lyricInst = null;
     const empty = dockEl.querySelector('[data-pd-lyrics-empty]');
     if (empty) { empty.hidden = true; empty.textContent = '暂无歌词'; }
     const seq = ++lyricSeq;
     const t = st.tracks[st.index] || st.tracks[0] || {};
     let lrc = String(t.lrc || '').trim();
+    let tlrc = String(t.tlrc || '').trim();
     if (!lrc) {
       if (empty) { empty.textContent = '暂无歌词'; empty.hidden = false; }
       return;
     }
     if (/^https?:\/\//i.test(lrc)) {
       try {
-        const res = await fetch(lrc, { mode: 'cors' });
-        if (!res.ok) throw new Error(String(res.status));
-        lrc = await res.text();
+        lrc = await fetchLyricText(lrc, 'lrc');
       } catch (_) {
         if (seq === lyricSeq && empty) { empty.textContent = '歌词加载失败'; empty.hidden = false; }
         return;
       }
     }
     if (seq !== lyricSeq) return;
+    if (tlrc && /^https?:\/\//i.test(tlrc)) {
+      try { tlrc = await fetchLyricText(tlrc, 'tlrc'); } catch (_) { tlrc = ''; }
+      if (seq !== lyricSeq) return;
+    }
     lrc = cleanLrc(lrc);
     const rows = lrc
       .replace(/\[[^\]]*\]/g, '')
@@ -2621,6 +2838,11 @@
       && !/纯音乐/.test(text));
     if (!real.length) {
       if (empty) { empty.textContent = '纯音乐，请欣赏'; empty.hidden = false; }
+      return;
+    }
+    const bilingualLines = tlrc ? buildBilingualLines(lrc, tlrc) : [];
+    if (bilingualLines.some((line) => line.trans)) {
+      renderBilingualLyrics(box, bilingualLines, st);
       return;
     }
     if (!window.Lyrica) { box.textContent = lrc; return; }
@@ -2650,6 +2872,7 @@
         artist: li.dataset.artist,
         cover: li.dataset.cover,
         lrc: li.dataset.lrc,
+        tlrc: li.dataset.tlrc,
       }));
       if (!tracks.length) return;
 
@@ -2845,8 +3068,36 @@
       const res = await fetch('./plugins/store.json', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data?.plugins)) state.store = data.plugins.filter((p) => p && p.name && p.url);
+      if (Array.isArray(data?.plugins)) {
+        state.store = data.plugins.filter((p) => p && p.name && p.url);
+        state.storeMeta = data;
+      }
     } catch (_) { /* 没有商店就用内置列表 */ }
+  }
+
+  function pluginKey(url) {
+    try {
+      const u = new URL(String(url || ''), location.href);
+      return `${u.origin}${u.pathname}`;
+    } catch (_) {
+      return String(url || '').split(/[?#]/)[0];
+    }
+  }
+
+  function pluginVersionOf(entry) {
+    return String(entry?.version || '1.0.0');
+  }
+
+  function versionedPluginUrl(url, version) {
+    const raw = String(url || '').trim();
+    if (!raw || !version) return raw;
+    return `${raw}${raw.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}`;
+  }
+
+  function installedPluginWidgets(entry) {
+    if (!entry || !state.config) return [];
+    const key = pluginKey(entry.url);
+    return (state.config.widgets || []).filter((w) => w.type === 'jsplugin' && pluginKey(w.options?.pluginUrl) === key);
   }
 
   async function renderPluginCatalog() {
@@ -2855,27 +3106,85 @@
     await ensureStore();
     const list = state.store?.length ? state.store : BUILTIN_PLUGINS;
     state.pluginList = list;
+    const meta = state.storeMeta || {};
     const workerOk = typeof Worker !== 'undefined';
+    const installedTotal = list.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
     wrap.innerHTML = `
       <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
         <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
         <span>${workerOk ? 'Web Worker 可用，插件默认在独立线程执行' : '当前浏览器不支持 Worker，插件会退到主线程'}</span>
       </div>
+      <div class="plugin-store-bar">
+        <span>官方插件列表 · ${list.length} 个${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
+        <span class="plugin-store-links">
+          ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
+          <a href="./plugins/store.json" target="_blank" rel="noopener noreferrer">store.json</a>
+        </span>
+      </div>
       <div class="plugin-grid">
-        ${list.map((p, i) => `
-          <div class="plugin-card">
+        ${list.map((p, i) => {
+          const installed = installedPluginWidgets(p);
+          const version = pluginVersionOf(p);
+          const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+          const action = stale ? 'data-update-plugin' : 'data-add-plugin';
+          const label = stale ? '更新' : installed.length ? '再添加' : '安装';
+          const official = p.official !== false;
+          return `
+          <div class="plugin-card${installed.length ? ' installed' : ''}">
             <div class="plugin-card-top">
               <span class="plugin-ico">${esc(p.icon)}</span>
               <strong>${esc(p.name)}</strong>
+              <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
+              <span class="plugin-ver">v${esc(version)}</span>
             </div>
             <p>${esc(p.description)}</p>
-            <button class="btn tiny" data-add-plugin="${i}" type="button">添加卡片</button>
-          </div>`).join('')}
+            <div class="plugin-card-meta"><span>${esc(p.author || 'go-homepage')}</span><span>${esc(p.engine || 'js')}</span></div>
+            <div class="plugin-actions">
+              <button class="btn tiny" ${action}="${i}" type="button">${label}</button>
+              ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${i}" type="button">移除</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
       </div>
+      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages</span></div>
       <div class="css-block">
-        <div class="css-head"><span>插件协议</span><span class="mono">ES module</span></div>
-        <p class="css-hint">插件导出 <code>run(ctx)</code>，返回 <code>{ view, values, series, rows, items, text }</code>。默认在 Worker 执行；插件不要操作 DOM。</p>
+        <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
+        <p class="css-hint">插件导出 <code>run(ctx)</code>，返回 <code>{ view, values, series, rows, items, text }</code>。默认在 Worker 执行；插件不要操作 DOM。官方列表只收录经过检查的插件。</p>
       </div>`;
+  }
+
+  async function installPlugin(index) {
+    const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
+    if (!entry || !state.config) return;
+    const installed = installedPluginWidgets(entry);
+    const version = pluginVersionOf(entry);
+    const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+    if (stale) {
+      installed.forEach((w) => {
+        w.options.pluginUrl = versionedPluginUrl(entry.url, version);
+        w.options.pluginVersion = version;
+      });
+      await saveConfig({ silent: true });
+      renderAll();
+      await renderPluginCatalog();
+      toast(`已更新插件：${entry.name} v${version}`);
+      return;
+    }
+    await addBuiltinPlugin(index);
+  }
+
+  async function removeInstalledPlugin(index) {
+    const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
+    if (!entry || !state.config) return;
+    const matches = installedPluginWidgets(entry);
+    if (!matches.length) return;
+    if (!window.confirm(`移除「${entry.name}」的 ${matches.length} 个卡片？`)) return;
+    const ids = new Set(matches.map((w) => w.id));
+    state.config.widgets = state.config.widgets.filter((w) => !ids.has(w.id));
+    await saveConfig({ silent: true });
+    renderAll();
+    await renderPluginCatalog();
+    toast(`已移除插件：${entry.name}`);
   }
 
   async function addBuiltinPlugin(index) {
@@ -2888,7 +3197,8 @@
       title: entry.name,
       size: entry.size || 'medium',
       options: {
-        pluginUrl: entry.url,
+        pluginUrl: versionedPluginUrl(entry.url, entry.version),
+        pluginVersion: entry.version || '1.0.0',
         runtime: 'worker',
         timeout: 8000,
         refresh: 60,
@@ -2897,7 +3207,8 @@
     });
     await saveConfig({ silent: true });
     renderAll();
-    toast(`已添加插件：${entry.name}`);
+    await renderPluginCatalog();
+    toast(`已安装插件：${entry.name}`);
   }
 
   function sizeOptions(cur) {
@@ -3532,7 +3843,11 @@
     if (pluginCatalog) {
       pluginCatalog.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-add-plugin]');
-        if (btn) addBuiltinPlugin(Number(btn.dataset.addPlugin));
+        if (btn) { installPlugin(Number(btn.dataset.addPlugin)); return; }
+        const updateBtn = e.target.closest('[data-update-plugin]');
+        if (updateBtn) { installPlugin(Number(updateBtn.dataset.updatePlugin)); return; }
+        const removeBtn = e.target.closest('[data-remove-plugin]');
+        if (removeBtn) { removeInstalledPlugin(Number(removeBtn.dataset.removePlugin)); return; }
       });
     }
 

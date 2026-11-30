@@ -1556,7 +1556,7 @@
           <li class="pl-track${i === 0 ? ' active' : ''}" data-pl-track="${i}" role="button" tabindex="0"
               data-url="${esc(t.url)}" data-name="${esc(t.name || '')}"
               data-artist="${esc(t.artist || '')}" data-cover="${esc(t.cover || '')}"
-              data-lrc="${esc(t.lrc || '')}">
+              data-lrc="${esc(t.lrc || '')}" data-tlrc="${esc(t.tlrc || '')}">
             <span class="pl-idx">${i + 1}</span>
             <span class="pl-name-cell">${esc(t.name || '未知曲目')}</span>
             <span class="pl-artist-cell">${esc(t.artist || '')}</span>
@@ -1825,6 +1825,91 @@
     return kept.join('\n');
   }
 
+  function parseLrcEntries(raw) {
+    const out = [];
+    for (const line of String(raw || '').replace(/\r/g, '').split('\n')) {
+      const m = line.match(/^((?:\[[^\]]+\])+)\s*(.*)$/);
+      if (!m) continue;
+      const text = m[2].trim();
+      if (!text) continue;
+      const times = [...m[1].matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)]
+        .map((x) => Number(x[1]) * 60 + Number(x[2]) + (x[3] ? Number(`0.${x[3].padEnd(3, '0').slice(0, 3)}`) : 0));
+      for (const time of times) out.push({ time, text });
+    }
+    return out;
+  }
+
+  function buildBilingualLines(lrc, tlrc) {
+    const originals = parseLrcEntries(lrc).filter((e) => !lrcCreditText(e.text) && !/纯音乐/.test(e.text));
+    const translations = parseLrcEntries(tlrc).filter((e) => !lrcCreditText(e.text) && !/纯音乐/.test(e.text));
+    if (!originals.length || !translations.length) return [];
+    return originals.map((o) => {
+      let best = null;
+      let diff = 1.2;
+      for (const t of translations) {
+        const d = Math.abs(t.time - o.time);
+        if (d <= diff) { diff = d; best = t; }
+      }
+      return {
+        time: o.time,
+        text: o.text,
+        trans: best && best.text !== o.text ? best.text : '',
+      };
+    });
+  }
+
+  function renderBilingualLyrics(box, lines, st) {
+    box.classList.add('bilingual');
+    box.innerHTML = lines.map((line, i) => `
+      <div class="lyric" data-time="${line.time.toFixed(3)}" data-index="${i}">
+        <span class="lyric-orig">${esc(line.text)}</span>
+        ${line.trans ? `<span class="lyric-trans">${esc(line.trans)}</span>` : ''}
+      </div>`).join('');
+    const nodes = [...box.querySelectorAll('.lyric')];
+    let active = -1;
+    const sync = () => {
+      const cur = Number(st.audio.currentTime) || 0;
+      let idx = -1;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (lines[i].time <= cur + 0.05) idx = i;
+        else break;
+      }
+      if (idx === active) return;
+      active = idx;
+      nodes.forEach((node, i) => {
+        node.classList.toggle('active', i === idx);
+        node.classList.toggle('passed', i < idx);
+      });
+      const node = nodes[idx] || nodes[0];
+      if (node) {
+        const top = node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2;
+        box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    };
+    nodes.forEach((node, i) => {
+      node.onclick = () => {
+        st.audio.currentTime = lines[i].time;
+        sync();
+      };
+    });
+    sync();
+    const timer = setInterval(sync, 120);
+    lyricInst = { pause() { clearInterval(timer); } };
+  }
+
+  async function fetchLyricText(url, kind) {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error(String(res.status));
+    const raw = await res.text();
+    if (/^\s*\{/.test(raw)) {
+      try {
+        const data = JSON.parse(raw);
+        return String((kind === 'tlrc' ? data?.tlyric?.lyric : data?.lrc?.lyric) || '');
+      } catch (_) { return raw; }
+    }
+    return raw;
+  }
+
   async function renderDockLyrics(st) {
     if (!dockEl || !st || dockEl._st !== st) return;
     const oldBox = dockEl.querySelector('[data-pd-lyrics-box]');
@@ -1832,27 +1917,31 @@
     // 每次换一个干净的容器，避免上一首 Lyrica 实例继续写入
     const box = oldBox.cloneNode(false);
     oldBox.replaceWith(box);
+    if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } }
     lyricInst = null;
     const empty = dockEl.querySelector('[data-pd-lyrics-empty]');
     if (empty) { empty.hidden = true; empty.textContent = '暂无歌词'; }
     const seq = ++lyricSeq;
     const t = st.tracks[st.index] || st.tracks[0] || {};
     let lrc = String(t.lrc || '').trim();
+    let tlrc = String(t.tlrc || '').trim();
     if (!lrc) {
       if (empty) { empty.textContent = '暂无歌词'; empty.hidden = false; }
       return;
     }
     if (/^https?:\/\//i.test(lrc)) {
       try {
-        const res = await fetch(lrc, { mode: 'cors' });
-        if (!res.ok) throw new Error(String(res.status));
-        lrc = await res.text();
+        lrc = await fetchLyricText(lrc, 'lrc');
       } catch (_) {
         if (seq === lyricSeq && empty) { empty.textContent = '歌词加载失败'; empty.hidden = false; }
         return;
       }
     }
     if (seq !== lyricSeq) return;
+    if (tlrc && /^https?:\/\//i.test(tlrc)) {
+      try { tlrc = await fetchLyricText(tlrc, 'tlrc'); } catch (_) { tlrc = ''; }
+      if (seq !== lyricSeq) return;
+    }
     lrc = cleanLrc(lrc);
     const rows = lrc
       .replace(/\[[^\]]*\]/g, '')
@@ -1863,6 +1952,11 @@
       && !/纯音乐/.test(text));
     if (!real.length) {
       if (empty) { empty.textContent = '纯音乐，请欣赏'; empty.hidden = false; }
+      return;
+    }
+    const bilingualLines = tlrc ? buildBilingualLines(lrc, tlrc) : [];
+    if (bilingualLines.some((line) => line.trans)) {
+      renderBilingualLyrics(box, bilingualLines, st);
       return;
     }
     if (!window.Lyrica) { box.textContent = lrc; return; }
@@ -1892,6 +1986,7 @@
         artist: li.dataset.artist,
         cover: li.dataset.cover,
         lrc: li.dataset.lrc,
+        tlrc: li.dataset.tlrc,
       }));
       if (!tracks.length) return;
 

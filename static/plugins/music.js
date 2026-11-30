@@ -51,6 +51,13 @@ const SETTINGS = [
     hint: '填了 Cookie 且歌单留空时，自动读取「我喜欢的音乐」',
   },
   {
+    key: 'bilingual',
+    label: '双语歌词',
+    type: 'switch',
+    default: true,
+    hint: 'NCM 接口会读取网易云翻译；Meting 公共接口没有翻译数据',
+  },
+  {
     key: 'level',
     label: '音质',
     type: 'select',
@@ -99,11 +106,12 @@ async function fromMeting(ctx, api, id) {
         url: it.url || '',
         cover: it.pic || it.cover || '',
         lrc: it.lrc || (sid ? FALLBACK_LRC + encodeURIComponent(sid) : ''),
+        tlrc: it.tlyric || '',
       };
     });
 }
 
-async function fromNcm(ctx, api, id, cookie, level, limit) {
+async function fromNcm(ctx, api, id, cookie, level, limit, bilingual) {
   const base = String(api).replace(/\/+$/, '');
   const ck = cookie ? `&cookie=${encodeURIComponent(cookie)}` : '';
   const detail = await ctx.fetchJson(`${base}/playlist/detail?id=${encodeURIComponent(id)}${ck}`, { timeout: 15000 });
@@ -117,12 +125,17 @@ async function fromNcm(ctx, api, id, cookie, level, limit) {
   const byId = new Map(((urls && urls.data) || []).map((row) => [String(row.id), row.url || '']));
   const picked = songs.slice(0, limit);
   const lyricMap = new Map();
+  const transMap = new Map();
   await Promise.all(picked.slice(0, 12).map(async (s) => {
     if (!s.id) return;
     try {
-      const lyr = await ctx.fetchJson(`${base}/lyric?id=${encodeURIComponent(s.id)}${ck}`, { timeout: 8000 });
+      const lyr = await ctx.fetchJson(`${base}/lyric?id=${encodeURIComponent(s.id)}&lv=-1&kv=-1&tv=-1${ck}`, { timeout: 8000 });
       const text = lyr && lyr.lrc && lyr.lrc.lyric;
       if (text) lyricMap.set(String(s.id), text);
+      if (bilingual !== false) {
+        const trans = lyr && lyr.tlyric && lyr.tlyric.lyric;
+        if (trans) transMap.set(String(s.id), trans);
+      }
     } catch (_) { /* 歌词失败不影响播放 */ }
   }));
   return picked.map((s) => {
@@ -135,6 +148,9 @@ async function fromNcm(ctx, api, id, cookie, level, limit) {
       url: byId.get(String(s.id)) || '',
       cover: album.picUrl || '',
       lrc: lyricMap.get(String(s.id)) || (s.id ? FALLBACK_LRC + encodeURIComponent(s.id) : ''),
+      tlrc: transMap.get(String(s.id)) || (bilingual !== false && s.id
+        ? `${base}/lyric?id=${encodeURIComponent(s.id)}&lv=-1&kv=-1&tv=-1${ck}`
+        : ''),
     };
   });
 }
@@ -179,7 +195,7 @@ export default {
     let tracks = [];
     try {
       tracks = adapter === 'ncm'
-        ? await fromNcm(ctx, api, id, cookie, opt.level, limit)
+        ? await fromNcm(ctx, api, id, cookie, opt.level, limit, opt.bilingual)
         : await fromMeting(ctx, api, id);
     } catch (err) {
       return { view: 'audio', tracks: [], hint: `抓取歌单失败：${err.message || err}` };

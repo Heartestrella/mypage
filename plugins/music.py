@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PLUGIN_META: {"name": "music", "title": "网易云歌单", "description": "填歌单链接或 ID 即可播放；自建 NeteaseCloudMusicApi 后可扫码登录，自动获取 Cookie 并绑定「我喜欢的音乐」", "size": "large", "refresh": 3600, "fields": [{"key": "playlist", "label": "歌单链接 / ID", "placeholder": "https://music.163.com/#/playlist?id=24381616", "hint": "复制分享链接或只填数字 ID"}, {"key": "adapter", "label": "接口类型", "type": "select", "default": "meting", "options": [{"value": "meting", "label": "Meting（免登录）"}, {"value": "ncm", "label": "NeteaseCloudMusicApi（可登录）"}]}, {"key": "api", "label": "接口地址", "placeholder": "https://api.injahow.cn/meting/", "hint": "默认用公共 Meting，可换成自建实例"}, {"key": "cookie", "label": "网易云 Cookie", "placeholder": "MUSIC_U=...", "hint": "仅 NeteaseCloudMusicApi 模式使用，可扫码自动填，读私密歌单时必填"}, {"key": "autoBind", "label": "自动绑定歌单", "type": "switch", "default": true, "hint": "填了 Cookie 且歌单留空时，自动读取「我喜欢的音乐」"}, {"key": "level", "label": "音质", "type": "select", "default": "standard", "options": [{"value": "standard", "label": "标准"}, {"value": "higher", "label": "较高"}, {"value": "exhigh", "label": "极高"}]}, {"key": "limit", "label": "最多曲目", "type": "number", "default": 50}, {"key": "list", "label": "显示歌单列表", "type": "switch", "default": true}], "defaultOptions": {"adapter": "meting", "api": "https://api.injahow.cn/meting/", "level": "standard", "limit": 50, "list": true, "autoBind": true}, "settingsHtml": "<div class=\"ncm-login\">\n  <p class=\"css-hint\">只填歌单 ID 也能用。要读账号歌单，把接口地址换成自建 NeteaseCloudMusicApi，然后扫码登录：自动写入 Cookie，并绑定「我喜欢的音乐」。</p>\n  <div class=\"ncm-tools\">\n    <button type=\"button\" class=\"btn tiny\" data-ncm-login>扫码登录网易云</button>\n    <button type=\"button\" class=\"btn tiny ghost\" data-ncm-detect>检测本机接口</button>\n  </div>\n  <div class=\"ncm-status\" data-ncm-detect-status></div>\n  <div class=\"ncm-box\" data-ncm-box></div>\n</div>"}
+# PLUGIN_META: {"name": "music", "title": "网易云歌单", "description": "填歌单链接或 ID 即可播放；自建 NeteaseCloudMusicApi 后可扫码登录，自动获取 Cookie 并绑定「我喜欢的音乐」", "size": "large", "refresh": 3600, "fields": [{"key": "playlist", "label": "歌单链接 / ID", "placeholder": "https://music.163.com/#/playlist?id=24381616", "hint": "复制分享链接或只填数字 ID"}, {"key": "adapter", "label": "接口类型", "type": "select", "default": "meting", "options": [{"value": "meting", "label": "Meting（免登录）"}, {"value": "ncm", "label": "NeteaseCloudMusicApi（可登录）"}]}, {"key": "api", "label": "接口地址", "placeholder": "https://api.injahow.cn/meting/", "hint": "默认用公共 Meting，可换成自建实例"}, {"key": "cookie", "label": "网易云 Cookie", "placeholder": "MUSIC_U=...", "hint": "仅 NeteaseCloudMusicApi 模式使用，可扫码自动填，读私密歌单时必填"}, {"key": "autoBind", "label": "自动绑定歌单", "type": "switch", "default": true, "hint": "填了 Cookie 且歌单留空时，自动读取「我喜欢的音乐」"}, {"key": "bilingual", "label": "双语歌词", "type": "switch", "default": true, "hint": "NCM 接口会读取网易云翻译；Meting 公共接口没有翻译数据"}, {"key": "level", "label": "音质", "type": "select", "default": "standard", "options": [{"value": "standard", "label": "标准"}, {"value": "higher", "label": "较高"}, {"value": "exhigh", "label": "极高"}]}, {"key": "limit", "label": "最多曲目", "type": "number", "default": 50}, {"key": "list", "label": "显示歌单列表", "type": "switch", "default": true}], "defaultOptions": {"adapter": "meting", "api": "https://api.injahow.cn/meting/", "level": "standard", "limit": 50, "list": true, "autoBind": true, "bilingual": true}, "settingsHtml": "<div class=\"ncm-login\">\n  <p class=\"css-hint\">只填歌单 ID 也能用。要读账号歌单，把接口地址换成自建 NeteaseCloudMusicApi，然后扫码登录：自动写入 Cookie，并绑定「我喜欢的音乐」。</p>\n  <div class=\"ncm-tools\">\n    <button type=\"button\" class=\"btn tiny\" data-ncm-login>扫码登录网易云</button>\n    <button type=\"button\" class=\"btn tiny ghost\" data-ncm-detect>检测本机接口</button>\n  </div>\n  <div class=\"ncm-status\" data-ncm-detect-status></div>\n  <div class=\"ncm-box\" data-ncm-box></div>\n</div>"}
 """网易云歌单：抓歌单 + 取播放地址。
 
 免登录走 Meting 公共接口（服务端请求，无 CORS 限制）；
@@ -63,11 +63,12 @@ def from_meting(api: str, pid: str) -> list:
             "url": item.get("url") or "",
             "cover": item.get("pic") or item.get("cover") or "",
             "lrc": item.get("lrc") or ((FALLBACK_LRC + urllib.parse.quote(sid)) if sid else ""),
+            "tlrc": item.get("tlyric") or "",
         })
     return tracks
 
 
-def from_ncm(api: str, pid: str, cookie: str, level: str, limit: int) -> list:
+def from_ncm(api: str, pid: str, cookie: str, level: str, limit: int, bilingual: bool = True) -> list:
     base = api.rstrip("/")
     q = "?id=" + urllib.parse.quote(pid)
     if cookie:
@@ -89,18 +90,23 @@ def from_ncm(api: str, pid: str, cookie: str, level: str, limit: int) -> list:
         by_id[str(row.get("id"))] = row.get("url") or ""
     picked = songs[:limit]
     lyrics = {}
+    translations = {}
     for song in picked[:12]:
         sid = str(song.get("id") or "")
         if not sid:
             continue
         try:
-            lq = "?id=" + urllib.parse.quote(sid)
+            lq = "?id=" + urllib.parse.quote(sid) + "&lv=-1&kv=-1&tv=-1"
             if cookie:
                 lq += "&cookie=" + urllib.parse.quote(cookie)
             data = get_json(base + "/lyric" + lq, cookie)
             text = ((data or {}).get("lrc") or {}).get("lyric") or ""
             if text:
                 lyrics[sid] = text
+            if bilingual:
+                trans = ((data or {}).get("tlyric") or {}).get("lyric") or ""
+                if trans:
+                    translations[sid] = trans
         except Exception:  # noqa: BLE001 - 歌词失败不影响播放
             pass
     tracks = []
@@ -115,6 +121,11 @@ def from_ncm(api: str, pid: str, cookie: str, level: str, limit: int) -> list:
             "url": by_id.get(sid) or "",
             "cover": album.get("picUrl") or "",
             "lrc": lyrics.get(sid, "") or ((FALLBACK_LRC + urllib.parse.quote(sid)) if sid else ""),
+            "tlrc": translations.get(sid, "") or (
+                (base + "/lyric?id=" + urllib.parse.quote(sid) + "&lv=-1&kv=-1&tv=-1"
+                 + (("&cookie=" + urllib.parse.quote(cookie)) if cookie else ""))
+                if bilingual and sid else ""
+            ),
         })
     return tracks
 
@@ -163,7 +174,7 @@ def main() -> None:
 
     try:
         if adapter == "ncm":
-            tracks = from_ncm(api, pid, cookie, level, limit)
+            tracks = from_ncm(api, pid, cookie, level, limit, bool(opt.get("bilingual", True)))
         else:
             tracks = from_meting(api, pid)
     except Exception as exc:  # noqa: BLE001 - 插件边界，统一转成可读错误
