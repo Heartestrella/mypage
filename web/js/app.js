@@ -299,12 +299,15 @@
 
   function updateGridCols() {
     const width = window.innerWidth;
-    // 侧栏 208px（窄屏折叠成横条）；编辑面板打开时再让出 360px
+    // 侧栏 208px（窄屏折叠成横条）；设置面板打开时让出 360px，但尽量保持列数不变
     const rail = width > 960 ? 208 : 0;
     const editor = state.editing && width > 960 ? 360 : 0;
     const pad = width > 1200 ? 40 : width > 960 ? 32 : 24;
     const avail = width - rail - editor - pad;
-    const max = avail < 520 ? 1 : avail < 900 ? 2 : avail < 1180 ? 3 : avail < 1500 ? 4 : avail < 1800 ? 5 : 8;
+    const fullAvail = width - rail - pad;
+    const maxByWidth = fullAvail < 520 ? 1 : fullAvail < 900 ? 2 : fullAvail < 1180 ? 3 : fullAvail < 1500 ? 4 : fullAvail < 1800 ? 5 : 8;
+    const fit = Math.max(1, Math.floor((avail + 12) / (172 + 12)));
+    const max = Math.min(maxByWidth, fit);
     const cols = clamp(Number(state.config?.columns) || 4, 1, max);
     state.cols = cols;
     document.documentElement.style.setProperty('--cols', String(cols));
@@ -324,7 +327,6 @@
   }
 
   function windowMode() {
-    if (state.editing) return false; // 设置面板打开时用回普通流式布局，避免窗口被挤乱
     const canHover = window.matchMedia('(hover: hover)').matches;
     const noTouch = !navigator.maxTouchPoints;
     return state.cols >= 2 && window.innerWidth > 760 && (canHover || noTouch);
@@ -595,6 +597,103 @@
       if (handle) { startWindowResize(e, card, handle.dataset.dir); return; }
       if (head && !e.target.closest('button, input, select, a')) startWindowMove(e, card);
     });
+  }
+
+
+  // ---------- 右键菜单 ----------
+  let ctxMenuEl = null;
+
+  function closeCtxMenu() {
+    if (!ctxMenuEl) return false;
+    ctxMenuEl.remove();
+    ctxMenuEl = null;
+    return true;
+  }
+
+  function showContextMenu(x, y, items) {
+    closeCtxMenu();
+    const menu = document.createElement('div');
+    menu.className = 'ctx-menu';
+    menu.id = 'ctxMenu';
+    menu.setAttribute('role', 'menu');
+    items.forEach((item) => {
+      if (item.sep) {
+        const sep = document.createElement('div');
+        sep.className = 'ctx-sep';
+        menu.appendChild(sep);
+        return;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ctx-item${item.danger ? ' danger' : ''}`;
+      btn.setAttribute('role', 'menuitem');
+      btn.textContent = item.label;
+      btn.addEventListener('click', () => {
+        closeCtxMenu();
+        item.run();
+      });
+      menu.appendChild(btn);
+    });
+    menu.style.left = '-9999px';
+    menu.style.top = '0px';
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    ctxMenuEl = menu;
+  }
+
+  function resetWindowLayout() {
+    (state.config?.widgets || []).forEach((w) => {
+      delete w.x; delete w.y; delete w.w; delete w.h;
+    });
+    applyWindowLayout();
+    persistSoon();
+  }
+
+  function openCardContextMenu(e, card) {
+    const id = card.dataset.id;
+    const w = (state.config?.widgets || []).find((x) => x.id === id);
+    if (!w) return;
+    showContextMenu(e.clientX, e.clientY, [
+      { label: '编辑组件', run: () => openEditModal(id) },
+      { label: '刷新数据', run: () => loadWidget(w, true) },
+      { label: '重置窗口', run: () => {
+        delete w.x; delete w.y; delete w.w; delete w.h;
+        applyWindowLayout();
+        persistSoon();
+      } },
+      { sep: true },
+      { label: '添加组件', run: openAddModal },
+      { sep: true },
+      { label: '删除组件', danger: true, run: () => removeWidget(id) },
+    ]);
+  }
+
+  function bindContextMenus() {
+    document.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('input, textarea, select, button, .rail, .titlebar, .statusbar, .editor')) return;
+      const card = e.target.closest('.card');
+      if (card) {
+        e.preventDefault();
+        openCardContextMenu(e, card);
+        return;
+      }
+      e.preventDefault();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: '添加组件', run: openAddModal },
+        { label: '整理窗口', run: resetWindowLayout },
+        { sep: true },
+        { label: '打开设置', run: () => { if (!state.editing) openEditor(); } },
+      ]);
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (ctxMenuEl && !ctxMenuEl.contains(e.target)) closeCtxMenu();
+    });
+    document.addEventListener('scroll', closeCtxMenu, true);
+    window.addEventListener('resize', closeCtxMenu);
   }
 
   // ---------- tab / 侧栏滑动指示器 ----------
@@ -2067,6 +2166,7 @@
         $('#searchInput').focus();
       }
       if (e.key === 'Escape') {
+        if (closeCtxMenu()) return;
         if (!$('#modal').hidden) closeModal();
         else if (state.editing) closeEditor();
       }
@@ -2096,6 +2196,7 @@
 
     bindWidgetList();
     bindWindowInteractions();
+    bindContextMenus();
 
     // 侧栏导航
     $$('.rail-item').forEach((item) => {

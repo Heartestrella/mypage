@@ -1468,7 +1468,7 @@ a { color: inherit; text-decoration: none; }
   50% { opacity: 1; }
 }
 
-/* 编辑面板打开时，主区让出空间 */
+/* 编辑面板打开时让出空间，窗口列数尽量保持不变 */
 @media (min-width: 961px) {
   body.editing .shell,
   body.editing .workspace { margin-right: 360px; }
@@ -2043,3 +2043,43 @@ html[data-windows="on"] .card .win-handle[data-dir="se"]::after {
   transition: opacity 140ms ease;
 }
 html[data-windows="on"] .card:hover .win-handle[data-dir="se"]::after { opacity: .55; }
+
+/* 右键菜单 */
+.ctx-menu {
+  position: fixed;
+  z-index: 70;
+  min-width: 176px;
+  padding: 4px;
+  background: var(--color-menu);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-ui-sm);
+  color: var(--color-foreground);
+  animation: ctx-menu-in 120ms ease both;
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-ui-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.ctx-item:hover, .ctx-item:focus-visible {
+  background: var(--color-menu-hover);
+  outline: none;
+}
+.ctx-item.danger { color: var(--color-destructive); }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--color-border); }
+@keyframes ctx-menu-in {
+  from { opacity: 0; transform: scale(.97) translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ctx-menu { animation: none; } }
