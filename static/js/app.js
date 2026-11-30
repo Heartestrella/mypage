@@ -104,6 +104,8 @@
     ['large', '大（2 列）'],
     ['full', '整行'],
   ];
+  const ROW_H = 76;      // 窗口模式行高（px），与 CSS --row-h 保持一致
+  const WIN_MIN_H = 2;   // 窗口最小高度（行）
 
   const state = {
     config: null,
@@ -113,6 +115,7 @@
     cssLoaded: false,
     modal: null,
     dragId: null,
+    cols: 4,
     version: '1.0.0',
     updatedAt: 0,
   };
@@ -847,7 +850,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.3-static';
+      state.version = '0.5-static';
       applySavedCss();
       applyConfig();
       renderAll();
@@ -991,10 +994,342 @@
     const avail = width - rail - editor - pad;
     const max = avail < 520 ? 1 : avail < 900 ? 2 : avail < 1180 ? 3 : avail < 1500 ? 4 : avail < 1800 ? 5 : 8;
     const cols = clamp(Number(state.config?.columns) || 4, 1, max);
+    state.cols = cols;
     document.documentElement.style.setProperty('--cols', String(cols));
     const rc = $('#railCols');
     if (rc) rc.textContent = String(cols);
+    applyWindowLayout();
+    syncTabIndicators();
+    syncRailIndicators();
   }
+
+  // =========================================================
+  // 窗口式布局：拖动标题栏移动，拖八向把手缩放，占格不重叠
+  // =========================================================
+  function intOr(v, d) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : d;
+  }
+
+  function windowMode() {
+    if (state.editing) return false; // 设置面板打开时用回普通流式布局，避免窗口被挤乱
+    const canHover = window.matchMedia('(hover: hover)').matches;
+    const noTouch = !navigator.maxTouchPoints;
+    return state.cols >= 2 && window.innerWidth > 760 && (canHover || noTouch);
+  }
+
+  function defaultRect(w, cols) {
+    const size = w.size || 'medium';
+    if (size === 'full') return { w: cols, h: 3 };
+    if (size === 'large') return { w: Math.min(2, cols), h: 3 };
+    if (size === 'small') return { w: 1, h: 2 };
+    return { w: 1, h: 3 };
+  }
+
+  function computeWindowLayout(cols) {
+    const widgets = state.config?.widgets || [];
+    const occupied = new Set();
+    const key = (x, y) => `${x}:${y}`;
+    const free = (x, y, w, h) => {
+      if (x < 0 || y < 0 || x + w > cols || w < 1 || h < WIN_MIN_H) return false;
+      for (let yy = y; yy < y + h; yy += 1) {
+        for (let xx = x; xx < x + w; xx += 1) {
+          if (occupied.has(key(xx, yy))) return false;
+        }
+      }
+      return true;
+    };
+    const mark = (x, y, w, h) => {
+      for (let yy = y; yy < y + h; yy += 1) {
+        for (let xx = x; xx < x + w; xx += 1) occupied.add(key(xx, yy));
+      }
+    };
+    const out = new Map();
+    for (const w of widgets) {
+      const d = defaultRect(w, cols);
+      const ww = intOr(w.w, 0);
+      const hh = intOr(w.h, 0);
+      const rw = clamp(ww > 0 ? ww : d.w, 1, cols);
+      const rh = clamp(hh >= WIN_MIN_H ? hh : d.h, WIN_MIN_H, 12);
+      let x = intOr(w.x, 0);
+      let y = intOr(w.y, 0);
+      if (!free(x, y, rw, rh)) {
+        let placed = false;
+        for (let yy = 0; yy < 200 && !placed; yy += 1) {
+          for (let xx = 0; xx <= cols - rw; xx += 1) {
+            if (free(xx, yy, rw, rh)) { x = xx; y = yy; placed = true; break; }
+          }
+        }
+        if (!placed) { x = 0; y = 0; }
+      }
+      out.set(w.id, { x, y, w: rw, h: rh });
+      // 首次进入窗口模式时把落点写回配置，之后拖动只影响自己，别的窗口不会重排
+      if (w.x === undefined || w.x === null || w.y === undefined || w.y === null) {
+        w.x = x; w.y = y;
+      }
+      if (!w.w) w.w = rw;
+      if (!w.h) w.h = rh;
+      mark(x, y, rw, rh);
+    }
+    return out;
+  }
+
+  function applyWindowLayout() {
+    const grid = $('#grid');
+    if (!grid) return;
+    const on = windowMode();
+    document.documentElement.dataset.windows = on ? 'on' : 'off';
+    const cards = $$('.card', grid);
+    if (!on) {
+      cards.forEach((card) => {
+        card.style.gridColumn = '';
+        card.style.gridRow = '';
+        delete card.dataset.x; delete card.dataset.y;
+        delete card.dataset.w; delete card.dataset.h;
+      });
+      return;
+    }
+    const layout = computeWindowLayout(state.cols);
+    cards.forEach((card) => {
+      const r = layout.get(card.dataset.id);
+      if (!r) return;
+      card.style.gridColumn = `${r.x + 1} / span ${r.w}`;
+      card.style.gridRow = `${r.y + 1} / span ${r.h}`;
+      card.dataset.x = String(r.x); card.dataset.y = String(r.y);
+      card.dataset.w = String(r.w); card.dataset.h = String(r.h);
+    });
+  }
+
+  function gridMetrics() {
+    const grid = $('#grid');
+    const cs = getComputedStyle(grid);
+    const gap = parseFloat(cs.columnGap) || 12;
+    const rowGap = parseFloat(cs.rowGap) || gap;
+    const rect = grid.getBoundingClientRect();
+    const cols = state.cols || 4;
+    const colW = (rect.width - gap * (cols - 1)) / cols;
+    const rowH = parseFloat(cs.gridAutoRows) || ROW_H;
+    return { grid, cols, gap, rowGap, colW, rowH, left: rect.left, top: rect.top, width: rect.width };
+  }
+
+  function isRectFree(r, exceptId) {
+    if (r.x < 0 || r.y < 0 || r.x + r.w > state.cols || r.w < 1 || r.h < WIN_MIN_H) return false;
+    return !$$('.card', $('#grid')).some((card) => {
+      if (card.dataset.id === exceptId) return false;
+      const o = {
+        x: intOr(card.dataset.x, 0), y: intOr(card.dataset.y, 0),
+        w: intOr(card.dataset.w, 1), h: intOr(card.dataset.h, 1),
+      };
+      return r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h;
+    });
+  }
+
+  function ensureGhost() {
+    let el = $('#winGhost');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'winGhost';
+      el.className = 'win-ghost';
+      $('#grid').appendChild(el);
+    }
+    return el;
+  }
+
+  function showGhost(r, bad = false) {
+    const m = gridMetrics();
+    const el = ensureGhost();
+    el.classList.add('on');
+    el.classList.toggle('bad', bad);
+    el.style.left = `${r.x * (m.colW + m.gap)}px`;
+    el.style.top = `${r.y * (m.rowH + m.rowGap)}px`;
+    el.style.width = `${r.w * m.colW + (r.w - 1) * m.gap}px`;
+    el.style.height = `${r.h * m.rowH + (r.h - 1) * m.rowGap}px`;
+  }
+
+  function hideGhost() {
+    const el = $('#winGhost');
+    if (el) el.classList.remove('on');
+  }
+
+  function rectSize(r, cols) {
+    if (r.w >= cols) return 'full';
+    if (r.w >= 2) return 'large';
+    if (r.h <= 2) return 'small';
+    return 'medium';
+  }
+
+  function applyWindowRect(id, r) {
+    const w = (state.config?.widgets || []).find((x) => x.id === id);
+    if (!w) return;
+    w.x = r.x; w.y = r.y; w.w = r.w; w.h = r.h;
+    w.size = rectSize(r, state.cols);
+    const card = $(`.card[data-id="${cssEscape(id)}"]`);
+    if (card) card.className = `card size-${w.size}`;
+    applyWindowLayout();
+    renderWidgetList();
+    persistSoon();
+  }
+
+  function startWindowMove(e, card) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const m = gridMetrics();
+    const start = {
+      x: intOr(card.dataset.x, 0), y: intOr(card.dataset.y, 0),
+      w: intOr(card.dataset.w, 1), h: intOr(card.dataset.h, WIN_MIN_H),
+    };
+    const rect = card.getBoundingClientRect();
+    const offX = e.clientX - rect.left;
+    const offY = e.clientY - rect.top;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let moved = false;
+    let target = { ...start };
+    let valid = true;
+    card.style.animation = 'none';
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved) {
+        moved = true;
+        card.classList.add('win-dragging');
+        document.body.classList.add('win-busy');
+      }
+      card.style.transform = `translate(${dx}px, ${dy}px)`;
+      const nx = clamp(Math.round((rect.left + dx - m.left) / (m.colW + m.gap)), 0, Math.max(0, m.cols - start.w));
+      const ny = Math.max(0, Math.round((rect.top + dy - m.top) / (m.rowH + m.rowGap)));
+      target = { ...start, x: nx, y: ny };
+      valid = isRectFree(target, card.dataset.id);
+      showGhost(target, !valid);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.classList.remove('win-busy');
+      card.classList.remove('win-dragging');
+      card.style.transform = '';
+      hideGhost();
+      if (moved && valid) applyWindowRect(card.dataset.id, target);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
+  function startWindowResize(e, card, dir) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const m = gridMetrics();
+    const start = {
+      x: intOr(card.dataset.x, 0), y: intOr(card.dataset.y, 0),
+      w: intOr(card.dataset.w, 1), h: intOr(card.dataset.h, WIN_MIN_H),
+    };
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let target = { ...start };
+    let valid = true;
+    card.style.animation = 'none';
+    card.classList.add('win-resizing');
+    document.body.classList.add('win-busy');
+    showGhost(target, false);
+
+    const onMove = (ev) => {
+      const dCol = Math.round((ev.clientX - sx) / (m.colW + m.gap));
+      const dRow = Math.round((ev.clientY - sy) / (m.rowH + m.rowGap));
+      const r = { ...start };
+      if (dir.includes('e')) r.w = clamp(start.w + dCol, 1, m.cols - start.x);
+      if (dir.includes('s')) r.h = clamp(start.h + dRow, WIN_MIN_H, 12);
+      if (dir.includes('w')) {
+        const nx = clamp(start.x + dCol, 0, start.x + start.w - 1);
+        r.x = nx;
+        r.w = start.x + start.w - nx;
+      }
+      if (dir.includes('n')) {
+        const ny = clamp(start.y + dRow, 0, start.y + start.h - WIN_MIN_H);
+        r.y = ny;
+        r.h = start.y + start.h - ny;
+      }
+      target = r;
+      valid = isRectFree(r, card.dataset.id);
+      showGhost(r, !valid);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      card.classList.remove('win-resizing');
+      document.body.classList.remove('win-busy');
+      hideGhost();
+      if (valid) applyWindowRect(card.dataset.id, target);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
+  function bindWindowInteractions() {
+    const grid = $('#grid');
+    if (!grid || grid.dataset.winBound) return;
+    grid.dataset.winBound = '1';
+    grid.addEventListener('pointerdown', (e) => {
+      if (document.documentElement.dataset.windows !== 'on') return;
+      const card = e.target.closest('.card');
+      if (!card) return;
+      const handle = e.target.closest('.win-handle');
+      const head = e.target.closest('.card-head');
+      if (handle) { startWindowResize(e, card, handle.dataset.dir); return; }
+      if (head && !e.target.closest('button, input, select, a')) startWindowMove(e, card);
+    });
+  }
+
+  // ---------- tab / 侧栏滑动指示器 ----------
+  function ensureIndicator(container, cls) {
+    let el = container.querySelector(`.${cls}`);
+    if (!el) {
+      el = document.createElement('span');
+      el.className = cls;
+      container.prepend(el);
+    }
+    return el;
+  }
+
+  function syncTabIndicators() {
+    const tabs = $('.tabs');
+    if (!tabs) return;
+    const active = $('.tab.active', tabs);
+    const ind = ensureIndicator(tabs, 'tab-indicator');
+    if (!active || !active.offsetWidth) { ind.style.width = '0px'; return; }
+    ind.style.width = `${Math.max(0, active.offsetWidth - 6)}px`;
+    ind.style.transform = `translateX(${active.offsetLeft + 3}px)`;
+  }
+
+  function syncRailIndicators() {
+    $$('.rail-section').forEach((section) => {
+      const active = $('.rail-item.active', section);
+      if (!active) return;
+      const ind = ensureIndicator(section, 'rail-indicator');
+      const horizontal = getComputedStyle(section).flexDirection === 'row';
+      if (horizontal) {
+        ind.style.left = `${active.offsetLeft}px`;
+        ind.style.right = 'auto';
+        ind.style.top = '0';
+        ind.style.width = `${active.offsetWidth}px`;
+        ind.style.height = `${active.offsetHeight}px`;
+        ind.style.transform = 'none';
+      } else {
+        ind.style.left = '0';
+        ind.style.right = '0';
+        ind.style.top = '0';
+        ind.style.width = '';
+        ind.style.height = `${active.offsetHeight}px`;
+        ind.style.transform = `translateY(${active.offsetTop}px)`;
+      }
+    });
+  }
+
 
   // =========================================================
   // 时钟
@@ -1091,7 +1426,8 @@
       </header>
       <div class="card-body" data-body>
         <div class="skeleton"><i style="width:62%"></i><i style="width:88%"></i><i style="width:44%"></i></div>
-      </div>`;
+      </div>
+      ${['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].map((d) => `<span class="win-handle" data-dir="${d}" aria-hidden="true"></span>`).join('')}`;
     el.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
@@ -2004,6 +2340,7 @@
   // =========================================================
   function setNavActive(name) {
     $$('.rail-item').forEach((b) => b.classList.toggle('active', b.dataset.nav === name));
+    requestAnimationFrame(syncRailIndicators);
   }
 
   function openEditor() {
@@ -2057,6 +2394,7 @@
     $$('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === name));
     if (name === 'plugins') renderPluginCatalog();
     if (state.editing) setNavActive(name);
+    requestAnimationFrame(syncTabIndicators);
   }
 
   async function ensureStore() {
@@ -2175,11 +2513,13 @@
       const w = (state.config.widgets || []).find((x) => x.id === sel.dataset.size);
       if (!w) return;
       w.size = sel.value;
+      const d = defaultRect(w, state.cols);
+      w.w = d.w; w.h = d.h;
+      delete w.x; delete w.y;
       const card = $(`.card[data-id="${cssEscape(w.id)}"]`);
-      if (card) {
-        card.className = `card size-${w.size}`;
-      }
+      if (card) card.className = `card size-${w.size}`;
       updateGridCols();
+      renderWidgetList();
       persistSoon();
     });
 
@@ -2592,6 +2932,7 @@
     });
 
     bindWidgetList();
+    bindWindowInteractions();
 
     const pluginCatalog = $('#pluginCatalog');
     if (pluginCatalog) {

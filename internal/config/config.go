@@ -43,6 +43,10 @@ type Widget struct {
 	Type    string         `yaml:"type" json:"type"`
 	Title   string         `yaml:"title" json:"title"`
 	Size    string         `yaml:"size" json:"size"`
+	X       int            `yaml:"x,omitempty" json:"x,omitempty"` // 窗口列坐标（0 起）
+	Y       int            `yaml:"y,omitempty" json:"y,omitempty"` // 窗口行坐标（0 起）
+	W       int            `yaml:"w,omitempty" json:"w,omitempty"` // 窗口列跨度
+	H       int            `yaml:"h,omitempty" json:"h,omitempty"` // 窗口行跨度
 	Options map[string]any `yaml:"options,omitempty" json:"options,omitempty"`
 }
 
