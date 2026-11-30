@@ -32,12 +32,14 @@ must(props.backgroundfile?.type === 'file', 'project.json 有背景文件属性'
 must(props.backgroundopacity?.type === 'slider', 'project.json 有背景不透明度属性');
 must(props.backgroundblur?.type === 'slider', 'project.json 有背景模糊属性');
 must(props.backgrounddim?.type === 'slider', 'project.json 有背景暗色遮罩属性');
+must(props.cardopacity?.type === 'slider' && String(props.cardopacity?.text || '').includes('全局组件'), 'project.json 有全局组件不透明度属性');
 
 for (const rel of [
   'wallpaper/wallpaper-bridge.js',
   'wallpaper/wallpaper.css',
   'wallpaper/preview.png',
   'wallpaper/companion/main.go',
+  'wallpaper/companion/library.go',
   'wallpaper/companion/list-shortcuts.ps1',
   'wallpaper/install/install.ps1',
   'wallpaper/install/start-companion.bat',
@@ -75,6 +77,10 @@ if (process.argv.includes('--built')) {
   must(html.includes('wallpaper-bridge.js'), 'index.html 注入 wallpaper-bridge.js');
   must(html.includes('settings-window'), 'index.html 使用右上角设置浮窗');
   must(html.includes('pageBg'), 'index.html 包含背景层');
+  must(html.includes('cfgUiOpacity'), 'index.html 包含全局组件不透明度');
+  must(html.includes('bgLibraryBtn'), 'index.html 包含壁纸库选择入口');
+  const builtApp = fs.readFileSync(path.join(dir, 'js/app.js'), 'utf8');
+  must(builtApp.includes('libraryGrid') && builtApp.includes('/wallpapers'), 'app.js 包含壁纸库网格与接口');
   const bridge = fs.readFileSync(path.join(dir, 'wallpaper-bridge.js'), 'utf8');
   must(bridge.includes('gh-wallpaper-host'), 'bridge 向页面广播 Wallpaper API 数据');
   must(bridge.includes('backgroundtype'), 'bridge 读取背景类型属性');

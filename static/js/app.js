@@ -122,6 +122,7 @@
     wallpaperHost: null,
     bgVideoUrl: '',
     hostRefreshTimer: 0,
+    library: null,
   };
 
   // =========================================================
@@ -430,9 +431,15 @@
     motion: 'full',
     skin: 'zcode',
     columns: 4,
+    componentOpacity: 1,
     background: {
       mode: 'theme',
       url: '',
+      source: 'url',
+      libraryId: '',
+      libraryKind: '',
+      libraryTitle: '',
+      libraryUrl: 'http://127.0.0.1:17321',
       opacity: 0.72,
       blur: 0,
       dim: 0.28,
@@ -561,6 +568,12 @@
     out.widgets = active.widgets;
     out.background = Object.assign(deepClone(DEFAULT_CONFIG.background), (cfg && cfg.background) || {});
     if (!['theme', 'image', 'video', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
+    out.background.source = ['url', 'library'].includes(out.background.source) ? out.background.source : 'url';
+    out.background.libraryId = typeof out.background.libraryId === 'string' ? out.background.libraryId : '';
+    out.background.libraryKind = ['image', 'video'].includes(out.background.libraryKind) ? out.background.libraryKind : '';
+    out.background.libraryTitle = typeof out.background.libraryTitle === 'string' ? out.background.libraryTitle : '';
+    out.background.libraryUrl = typeof out.background.libraryUrl === 'string' ? out.background.libraryUrl : DEFAULT_CONFIG.background.libraryUrl;
+    out.componentOpacity = clamp(Number.isFinite(Number(out.componentOpacity)) ? Number(out.componentOpacity) : 1, 0.2, 1);
     out.background.opacity = clamp(Number.isFinite(Number(out.background.opacity)) ? Number(out.background.opacity) : 0.72, 0, 1);
     out.background.blur = clamp(Number.isFinite(Number(out.background.blur)) ? Number(out.background.blur) : 0, 0, 40);
     out.background.dim = clamp(Number.isFinite(Number(out.background.dim)) ? Number(out.background.dim) : 0.28, 0, 0.8);
@@ -1099,7 +1112,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.10-static';
+      state.version = '0.11-static';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       applyConfig();
@@ -1146,6 +1159,7 @@
     applyTheme();
     applySkin();
     applyMotion();
+    applyComponentOpacity();
     applySidebarState();
     buildSearchEngines();
     syncEditorFields();
@@ -1300,18 +1314,64 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  // 壁纸库通过本地 companion 提供；地址与 token 默认复用快捷方式助手。
+  function companionBase() {
+    const props = state.wallpaperHost?.props || {};
+    const hostRaw = String(props.shortcutsurl || '').trim();
+    const cfgRaw = String(state.config?.background?.libraryUrl || '').trim();
+    let hostToken = String(props.shortcutstoken || '').trim();
+    if (!hostToken && hostRaw) {
+      try { hostToken = new URL(hostRaw, location.href).searchParams.get('token') || ''; } catch (_) { /* ignore */ }
+    }
+    // 壁纸属性只填了默认地址、但设置里有带 token 的地址时，优先用设置里的。
+    const raw = (!hostRaw || (!hostToken && cfgRaw)) ? (cfgRaw || hostRaw) : hostRaw;
+    if (!raw) return null;
+    let u = null;
+    try { u = new URL(raw, location.href); } catch (_) { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) return null;
+    const token = String(hostToken || u.searchParams.get('token') || '').trim();
+    return { base: u, token };
+  }
+
+  function companionEndpoint(pathname, params = {}) {
+    const c = companionBase();
+    if (!c) return '';
+    const u = new URL(c.base.href);
+    u.pathname = `${u.pathname.replace(/\/+$/, '')}${pathname}`;
+    u.search = '';
+    u.hash = '';
+    const q = u.searchParams;
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== '' && v != null) q.set(k, String(v));
+    });
+    if (c.token) q.set('token', c.token);
+    return u.toString();
+  }
+
+  function resolveLibraryAsset(id, kind) {
+    if (!id) return '';
+    return companionEndpoint(kind === 'video' ? '/wallpaper-media' : '/wallpaper-cover', { id });
+  }
+
   function resolvedBackground() {
     const cfg = state.config?.background || {};
     const hostActive = Boolean(state.wallpaperHost?.isWallpaper);
     const host = hostActive ? (state.wallpaperHost?.props || {}) : {};
-    const mode = String(host.backgroundtype || cfg.mode || 'theme');
-    const url = mediaUrl(host.backgroundurl || host.backgroundfile || cfg.url || '');
+    const hostType = String(host.backgroundtype || '').trim();
+    const hostRawUrl = String(host.backgroundurl || host.backgroundfile || '').trim();
+    const hostExplicit = hostActive && Boolean(hostRawUrl || (hostType && hostType !== 'theme'));
+    const cfgUrl = cfg.source === 'library'
+      ? resolveLibraryAsset(cfg.libraryId, cfg.libraryKind)
+      : mediaUrl(cfg.url || '');
+    const mode = hostExplicit ? (hostType || 'theme') : String(cfg.mode || 'theme');
+    const url = hostExplicit ? mediaUrl(hostRawUrl) : cfgUrl;
     return {
       mode: ['theme', 'image', 'video', 'none'].includes(mode) ? mode : 'theme',
       url,
-      opacity: clamp(numberOr(host.backgroundopacity, numberOr(cfg.opacity, 0.72)), 0, 1),
-      blur: clamp(numberOr(host.backgroundblur, numberOr(cfg.blur, 0)), 0, 40),
-      dim: clamp(numberOr(host.backgrounddim, numberOr(cfg.dim, 0.28)), 0, 0.8),
+      opacity: clamp(numberOr(hostExplicit ? host.backgroundopacity : cfg.opacity, 0.72), 0, 1),
+      blur: clamp(numberOr(hostExplicit ? host.backgroundblur : cfg.blur, 0), 0, 40),
+      dim: clamp(numberOr(hostExplicit ? host.backgrounddim : cfg.dim, 0.28), 0, 0.8),
     };
   }
 
@@ -1373,8 +1433,132 @@
     if (blurVal) blurVal.textContent = `${numberOr(bg.blur, 0)} px`;
     const dimEl = $('#cfgBgDim');
     if (dimEl) dimEl.checked = numberOr(bg.dim, 0.28) > 0.01;
+    const libUrlEl = $('#cfgBgLibraryUrl');
+    if (libUrlEl) libUrlEl.value = bg.libraryUrl || '';
+    const libCurrent = $('#bgLibraryCurrent');
+    if (libCurrent) {
+      libCurrent.textContent = bg.source === 'library' && bg.libraryId
+        ? `当前壁纸库背景：${bg.libraryTitle || bg.libraryId}（${bg.libraryKind === 'video' ? '视频' : '封面图'}）`
+        : '尚未从壁纸库选择背景。';
+    }
     const urlField = $('#bgUrlField');
     if (urlField) urlField.hidden = mode === 'theme' || mode === 'none';
+  }
+
+  function companionAssetUrl(raw) {
+    const c = companionBase();
+    if (!c || !raw) return '';
+    try { return new URL(raw, c.base).toString(); } catch (_) { return ''; }
+  }
+
+  function renderLibraryGrid() {
+    const grid = $('#libraryGrid');
+    const statusEl = $('#libraryStatus');
+    if (!grid || !statusEl) return;
+    const lib = state.library || { items: [], loading: true, error: '', query: '' };
+    const q = String(lib.query || '').trim().toLowerCase();
+    const items = (lib.items || []).filter((item) => !q || `${item.title} ${item.type}`.toLowerCase().includes(q));
+    if (lib.loading) {
+      statusEl.textContent = '正在读取 Wallpaper Engine 壁纸列表…';
+    } else if (lib.error) {
+      statusEl.textContent = lib.error;
+    } else if (!items.length) {
+      statusEl.textContent = q ? '没有匹配的壁纸。' : '壁纸库是空的，或 companion 找不到 Wallpaper Engine 目录。';
+    } else {
+      statusEl.textContent = `找到 ${items.length} 张可用的壁纸背景${q ? '（已筛选）' : ''}`;
+    }
+    grid.innerHTML = items.map((item) => {
+      const cover = companionAssetUrl(item.coverUrl);
+      const kind = item.kind === 'video' ? '视频' : (item.type === 'video' ? '封面图（格式不支持）' : '封面图');
+      const note = item.note ? ` title="${esc(item.note)}"` : '';
+      return `<button type="button" class="library-card" data-library-id="${esc(item.id)}"${note}>
+        <span class="library-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i>无封面</i>'}</span>
+        <span class="library-info"><strong>${esc(item.title)}</strong><em>${esc(kind)} · ${esc(item.type)}</em>${item.note ? `<em class="library-note">${esc(item.note)}</em>` : ''}</span>
+      </button>`;
+    }).join('');
+  }
+
+  async function loadWallpaperLibrary(refresh = false) {
+    if (!state.library) return;
+    const url = companionEndpoint('/wallpapers', refresh ? { refresh: 1 } : {});
+    if (!url) {
+      state.library.loading = false;
+      state.library.error = '没有可用的 companion 地址。请先启动 companion，并在下方填入带 token 的地址。';
+      renderLibraryGrid();
+      return;
+    }
+    state.library.loading = true;
+    state.library.error = '';
+    renderLibraryGrid();
+    try {
+      const res = await fetch(url, { cache: 'no-store', mode: 'cors' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      state.library.items = Array.isArray(data.items) ? data.items : [];
+      state.library.error = data.error || '';
+    } catch (err) {
+      state.library.items = [];
+      state.library.error = `连接壁纸库失败：${err.message || 'companion 未启动或 token 不正确'}`;
+    } finally {
+      state.library.loading = false;
+      renderLibraryGrid();
+    }
+  }
+
+  function openWallpaperLibrary() {
+    state.library = { items: [], loading: true, error: '', query: '' };
+    state.modal = { mode: 'library' };
+    const card = $('#modalCard');
+    if (card) card.classList.add('library-modal');
+    $('#modalTitle').textContent = 'Wallpaper Engine 壁纸库';
+    $('#modalBody').innerHTML = `
+      <div class="library-picker">
+        <div class="library-tools">
+          <input id="librarySearch" class="library-search" type="search" placeholder="搜索壁纸标题…" autocomplete="off" spellcheck="false">
+          <button class="btn tiny" id="libraryRefresh" type="button">刷新</button>
+        </div>
+        <div class="library-status" id="libraryStatus">正在读取…</div>
+        <div class="library-grid" id="libraryGrid"></div>
+      </div>`;
+    $('#modalOk').style.display = 'none';
+    $('#modalCancel').textContent = '关闭';
+    showModal();
+    $('#librarySearch').addEventListener('input', debounce((e) => {
+      if (!state.library) return;
+      state.library.query = e.target.value;
+      renderLibraryGrid();
+    }, 100));
+    $('#libraryRefresh').addEventListener('click', () => loadWallpaperLibrary(true));
+    $('#libraryGrid').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-library-id]');
+      if (!btn || !state.library) return;
+      const item = state.library.items.find((x) => x.id === btn.dataset.libraryId);
+      if (item) chooseLibraryWallpaper(item);
+    });
+    loadWallpaperLibrary(false);
+  }
+
+  function chooseLibraryWallpaper(item) {
+    const cover = companionAssetUrl(item.coverUrl);
+    const media = companionAssetUrl(item.mediaUrl);
+    const kind = item.kind === 'video' && media ? 'video' : 'image';
+    const url = kind === 'video' ? media : cover;
+    if (!url) {
+      toast('这张壁纸没有可用的封面或视频', 'err');
+      return;
+    }
+    const bg = state.config.background = state.config.background || {};
+    bg.mode = kind;
+    bg.url = url;
+    bg.source = 'library';
+    bg.libraryId = item.id;
+    bg.libraryKind = kind;
+    bg.libraryTitle = item.title || '';
+    applyBackground();
+    syncBackgroundFields();
+    persistConfig();
+    closeModal();
+    toast(`已应用壁纸背景：${item.title || '未命名'}`);
   }
 
   function renderAbout() {
@@ -1402,6 +1586,7 @@
 
   function applyWallpaperHost(detail) {
     state.wallpaperHost = detail || null;
+    applyComponentOpacity();
     applyBackground();
     renderAbout();
     refreshStatus(false);
@@ -1427,6 +1612,20 @@
     const root = document.documentElement;
     if (validHex(accent)) root.style.setProperty('--accent', accent);
     else root.style.removeProperty('--accent');
+  }
+
+  function componentOpacityValue() {
+    const host = state.wallpaperHost;
+    const hostActive = Boolean(host?.isWallpaper);
+    const hostValue = hostActive ? Number(host?.props?.cardopacity) : NaN;
+    const cfgValue = numberOr(state.config?.componentOpacity, 1);
+    // 属性仍用默认 0.78 时，允许设置里的值覆盖；属性被手动改过时以属性为准。
+    const hostCustom = Number.isFinite(hostValue) && Math.abs(hostValue - 0.78) > 0.001;
+    return clamp(hostCustom ? hostValue : (cfgValue !== 1 ? cfgValue : (Number.isFinite(hostValue) ? hostValue : 1)), 0.2, 1);
+  }
+
+  function applyComponentOpacity() {
+    document.documentElement.style.setProperty('--ui-card-pct', `${Math.round(componentOpacityValue() * 100)}%`);
   }
 
   function validFontStack(v) {
@@ -3426,6 +3625,11 @@
     $('#colsVal').textContent = c.columns || 4;
     const railCheck = $('#cfgRailCollapsed');
     if (railCheck) railCheck.checked = Boolean(c.ui?.sidebarCollapsed);
+    const effectiveOpacity = componentOpacityValue();
+    const uiOpacity = $('#cfgUiOpacity');
+    if (uiOpacity) uiOpacity.value = String(effectiveOpacity);
+    const uiOpacityVal = $('#uiOpacityVal');
+    if (uiOpacityVal) uiOpacityVal.textContent = `${Math.round(effectiveOpacity * 100)}%`;
     if (!document.activeElement?.closest('#pageEditorList')) renderPageEditor();
     if (!document.activeElement?.closest('[data-pane="background"]')) syncBackgroundFields();
     renderAbout();
@@ -3868,6 +4072,10 @@
     stopNcmLogin();
     const m = $('#modal');
     m.hidden = true;
+    const card = $('#modalCard');
+    if (card) card.classList.remove('library-modal');
+    const cancel = $('#modalCancel');
+    if (cancel) cancel.textContent = '取消';
     state.modal = null;
   }
 
@@ -4377,6 +4585,16 @@
       $('#colsVal').textContent = e.target.value;
       updateGridCols();
     });
+    const uiOpacity = $('#cfgUiOpacity');
+    if (uiOpacity) {
+      uiOpacity.addEventListener('input', (e) => {
+        state.config.componentOpacity = Number(e.target.value);
+        const val = $('#uiOpacityVal');
+        if (val) val.textContent = `${Math.round(Number(e.target.value) * 100)}%`;
+        applyComponentOpacity();
+      });
+      uiOpacity.addEventListener('change', persistSoon);
+    }
 
     // 背景
     const bgMode = $('#cfgBgMode');
@@ -4384,6 +4602,7 @@
       bgMode.addEventListener('change', (e) => {
         state.config.background = state.config.background || {};
         state.config.background.mode = e.target.value;
+        state.config.background.source = 'url';
         syncBackgroundFields();
         applyBackground();
         persistSoon();
@@ -4394,12 +4613,24 @@
       const applyUrl = () => {
         state.config.background = state.config.background || {};
         state.config.background.url = bgUrl.value.trim();
+        state.config.background.source = 'url';
         applyBackground();
         persistSoon();
       };
       bgUrl.addEventListener('change', applyUrl);
       bgUrl.addEventListener('input', debounce(applyUrl, 400));
     }
+    const bgLibraryUrl = $('#cfgBgLibraryUrl');
+    if (bgLibraryUrl) {
+      bgLibraryUrl.addEventListener('change', () => {
+        state.config.background = state.config.background || {};
+        state.config.background.libraryUrl = bgLibraryUrl.value.trim();
+        persistSoon();
+      });
+    }
+    const bgLibraryBtn = $('#bgLibraryBtn');
+    if (bgLibraryBtn) bgLibraryBtn.addEventListener('click', openWallpaperLibrary);
+
     const bgOpacity = $('#cfgBgOpacity');
     if (bgOpacity) {
       bgOpacity.addEventListener('input', (e) => {

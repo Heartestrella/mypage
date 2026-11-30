@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/go-homepage-wallpaper-0.2.0.zip
+dist/go-homepage-wallpaper-0.3.0.zip
 └─ go-homepage-wallpaper/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private
@@ -111,14 +111,14 @@ dist/go-homepage-wallpaper-0.2.0.zip
 - `wallpaper/project.json`：Web 类型、私有可见性、用户属性、音频处理开关；新增背景类型、背景文件/地址、不透明度、模糊和遮罩属性。
 - `wallpaper/wallpaper-bridge.js`：属性映射、媒体信息、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
 - `wallpaper/wallpaper.css`：保留可收缩侧栏和设置浮窗，隐藏标题栏/状态栏，提供壁纸态半透明面板、背景层和 Dock 偏移。
-- `static/index.html` / `static/js/app.js` / `static/css/style.css`：桌面壳升级——可收缩侧栏、多主页面、右上角 Q 弹设置窗、页面管理、图片/视频背景、透明度/模糊/遮罩、关于面板。
-- `wallpaper/companion/`：Go 本地服务 + PowerShell 枚举脚本，跨平台编译，Windows 运行。
+- `static/index.html` / `static/js/app.js` / `static/css/style.css`：桌面壳升级——可收缩侧栏、多主页面、右上角 Q 弹设置窗、页面管理、图片/视频背景、组件与背景独立透明度、壁纸库选择、关于面板。
+- `wallpaper/companion/`：Go 本地服务 + PowerShell 枚举脚本，除桌面快捷方式外还扫描 Wallpaper Engine 项目库，跨平台编译，Windows 运行。
 - `wallpaper/install/install.ps1`：复制项目到 Wallpaper Engine、启动 companion、调用 CLI 打开壁纸。
 - `scripts/build-wallpaper.mjs`：复制 `static/`、注入桥接脚本、编译 companion、打 ZIP。
 - `.github/workflows/build-wallpaper.yml`：在 `wallpaper` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
 
-## 0.2 桌面壳与主机数据
+## 0.3 桌面壳、透明度与壁纸库
 
 ### 多主页面
 
@@ -142,8 +142,26 @@ dist/go-homepage-wallpaper-0.2.0.zip
 
 - 支持 `theme`（主题渐变）、`image`（静态图片）、`video`（循环视频）、`none`（纯色）。
 - 背景地址支持 HTTPS、`file:///`，Wallpaper Engine 下由用户属性 `backgroundfile`（file 类型）或 `backgroundurl` 提供；Windows 路径会规范化为 `file:///C:/...`。
-- `backgroundopacity`（0–1）、`backgroundblur`（0–40px）、`backgrounddim`（0–0.8）是独立背景层参数，不影响卡片透明度。
+- `backgroundopacity`（0–1）、`backgroundblur`（0–40px）、`backgrounddim`（0–0.8）是独立背景层参数，不影响组件透明度。
+- `cardopacity` 现在对应“全局组件不透明度”：只改卡片、Dock、媒体卡和状态条的底色，不碰文字和图标；设置页也有同名滑块（`config.componentOpacity`）。壁纸属性被手动改成非默认值时以属性为准；仍为默认 0.78 时允许设置页覆盖。
 - 视频使用 `<video muted loop playsinline>`，壁纸暂停时通过 `gh-wallpaper-pause` 暂停/恢复；普通浏览器预览不会收到 Wallpaper 属性，使用设置里的默认值。
+- Web 壁纸的视频背景受 CEF 限制，只保证 WebM / OGV / OGG；MP4 等格式在设置和壁纸库中都会提示或回退到封面图。
+
+### 壁纸库快速选择
+
+- Web Wallpaper API 没有枚举已安装壁纸的入口，不能直接“列出壁纸库”。当前实现由 companion 在 Windows 本机读取：
+  - `steamapps/common/wallpaper_engine/projects/myprojects`
+  - `projects/431960`（复制/备份的 Workshop 项目）
+  - `projects/backup`
+  - `steamapps/workshop/content/431960`
+- Steam 根目录通过环境变量、默认安装路径、注册表和 `steamapps/libraryfolders.vdf` 发现；每个项目只读 `project.json` 和项目内 `preview` / `file`，不修改文件，不上传数据。
+- 新增接口：
+  - `GET /wallpapers?token=...`：返回项目标题、类型、来源、封面 URL、可用视频 URL；
+  - `GET /wallpaper-cover?id=...&token=...`：封面图；
+  - `GET /wallpaper-media?id=...&token=...`：WebM / OGV 视频，支持 Range。
+- 设置 → 背景 → “从壁纸库选择”打开封面网格，支持搜索和刷新。图片项目/Scene/Web 项目使用 `preview` 作为静态背景；`video` 项目只有在文件为 WebM/OGV 时才直接作为视频背景，MP4 等使用封面。
+- 选择结果写入 `config.background.source = "library"` 和 `libraryId` / `libraryKind`；运行时用当前 companion 地址和 token 重新拼资源 URL，所以 companion 重启后 token 变化不会把旧 token 钉死在配置里。
+- 壁纸属性显式设置了 `backgroundtype` / `backgroundurl` / `backgroundfile` 时仍优先；否则设置页选中的壁纸库背景会生效。
 
 ### 主机数据
 
@@ -160,6 +178,9 @@ dist/go-homepage-wallpaper-0.2.0.zip
 - [ ] `supportsaudioprocessing` 是否被自动保留；
 - [ ] 桌面图标隐藏后鼠标/键盘事件是否按预期到达 Web 壁纸；
 - [ ] companion 的 `WScript.Shell` 解析、图标提取和 `cmd /c start` 在中文/空格路径下正常；
+- [ ] companion 在真实 Steam / Wallpaper Engine 路径下能发现 myprojects / Workshop 项目，`project.json` 的 preview/file 字段与当前版本一致；
+- [ ] 壁纸库封面能跨 `file://` CORS 加载，WebM / OGV 视频能播放，MP4 正确回退封面；
+- [ ] 壁纸属性手动改过 `cardopacity` 后，设置页“全局组件不透明度”与属性优先级符合预期；
 - [ ] 多显示器、超宽屏、21:9、4K 缩放；
 - [ ] Wallpaper Engine 暂停/恢复时媒体和音频循环是否冻结；
 - [ ] 断网时主页插件是否优雅降级（当前静态版有部分 fixture，不是全部）。
@@ -168,7 +189,7 @@ dist/go-homepage-wallpaper-0.2.0.zip
 
 1. **Windows 真机回归**：导入、媒体、音频、背景图片/视频、暂停/恢复。
 2. **companion 产品化**：托盘图标、开机启动、图标缓存、扫描进度、端口冲突处理。
-3. **背景与属性面板继续打磨**：给 `backgroundfile` 增加更明确的文件类型提示，补视频解码失败的降级；当前已有背景类型、文件/地址、透明度、模糊和遮罩属性。
+3. **背景与属性面板继续打磨**：给 `backgroundfile` 增加更明确的文件类型提示，补视频解码失败的降级；当前已有背景类型、文件/地址、组件/背景透明度、模糊和遮罩属性，以及壁纸库选择。
 4. **离线资源**：把插件商店和常用接口 fixture 打包进项目，减少断网空白。
 5. **性能**：音频 canvas 降采样、媒体封面缓存、低帧率模式；不要在有 4K 多屏时每帧重绘全屏。
 6. **可选**：如果确实需要“单文件导入”，研究 **Scene** 版（`.pkg`）而不是 Web；SceneScript 没有 HTML，需要另做一套场景 UI，不能直接复用当前主页。

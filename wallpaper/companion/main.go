@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -58,6 +58,10 @@ type Server struct {
 	snapshot Snapshot
 	loading  bool
 	lastLoad time.Time
+
+	wallpaperSnapshot WallpaperSnapshot
+	wallpaperLoading  bool
+	wallpaperLastLoad time.Time
 }
 
 func main() {
@@ -79,6 +83,9 @@ func main() {
 		snapshot: Snapshot{
 			Items: []Shortcut{},
 		},
+		wallpaperSnapshot: WallpaperSnapshot{
+			Items: []WallpaperItem{},
+		},
 	}
 	s.refresh()
 
@@ -88,6 +95,9 @@ func main() {
 	mux.HandleFunc("/shortcuts", s.handleShortcuts)
 	mux.HandleFunc("/launch", s.handleLaunch)
 	mux.HandleFunc("/icon/", s.handleIcon)
+	mux.HandleFunc("/wallpapers", s.handleWallpapers)
+	mux.HandleFunc("/wallpaper-cover", s.handleWallpaperCover)
+	mux.HandleFunc("/wallpaper-media", s.handleWallpaperMedia)
 
 	log.Printf("go-homepage companion %s", version)
 	log.Printf("listening on http://%s", *addr)
@@ -228,7 +238,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", allowed)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Go-Homepage-Token")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Go-Homepage-Token, Range, If-Range")
 			w.Header().Set("Access-Control-Max-Age", "600")
 		}
 		if r.Method == http.MethodOptions {
@@ -409,16 +419,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 <style>body{font:14px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#222}code{background:#f2f2f2;padding:2px 5px;border-radius:4px;word-break:break-all}.ok{color:#18794e}.err{color:#b42318}button{padding:6px 10px;margin:8px 0}table{border-collapse:collapse;width:100%%}td,th{border-bottom:1px solid #eee;padding:6px;text-align:left;vertical-align:top}</style>
 <h1>go-homepage companion <small>v%s</small></h1>
 <p class="%s">%d 个快捷方式 · %s</p>
-<p>Wallpaper 属性「快捷方式助手地址」填：<br><code>http://127.0.0.1:17321/?token=%s</code></p>
+<p>Wallpaper 属性「快捷方式 / 壁纸库助手地址」填：<br><code>http://127.0.0.1:17321/?token=%s</code></p>
 <p>只监听本机回环地址；不要把这个地址暴露到公网。</p>
 <button onclick="navigator.clipboard.writeText('http://127.0.0.1:17321/?token=%s')">复制地址</button>
-<p><a href="/shortcuts?token=%s">查看 /shortcuts JSON</a></p>
+<p><a href="/shortcuts?token=%s">查看 /shortcuts JSON</a> · <a href="/wallpapers?token=%s">查看 /wallpapers JSON</a></p>
 <table><tr><th>名称</th><th>目标</th><th>来源</th></tr>`,
 		html.EscapeString(version),
 		map[bool]string{true: "ok", false: "err"}[errText == ""],
 		count,
 		html.EscapeString(firstNonEmpty(errText, "最近刷新 "+updated)),
-		html.EscapeString(s.token), html.EscapeString(s.token), html.EscapeString(s.token))
+		html.EscapeString(s.token), html.EscapeString(s.token), html.EscapeString(s.token), html.EscapeString(s.token))
 	for _, item := range s.snapshot.Items {
 		page += fmt.Sprintf("<tr><td>%s</td><td><code>%s</code></td><td>%s</td></tr>",
 			html.EscapeString(item.Name),

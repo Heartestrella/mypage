@@ -49,27 +49,35 @@ function writeInstallGuide() {
 1. 先运行 companion\\go-homepage-companion.exe。
 2. 控制台会打印带 token 的地址，例如：
    http://127.0.0.1:17321/?token=...
-3. 在壁纸属性里把「快捷方式助手地址」填成这个地址；Token 会从 URL 自动读取。
+3. 在壁纸属性里把「快捷方式 / 壁纸库助手地址」填成这个地址；Token 会从 URL 自动读取。
 4. 壁纸右下角出现桌面 Dock，点击图标即可启动快捷方式。
 5. 不想用时把「显示桌面快捷方式 Dock」关掉。
 
 三、界面与背景
 - 左侧栏可收缩，页面列表支持多个主页面；设置入口在侧栏底部。
 - 右上角设置浮窗包含页面 / 组件 / 插件 / 外观 / 背景 / 关于。
-- 右键壁纸 → 属性可设置背景类型、背景文件、背景地址、不透明度、模糊和暗色遮罩。
+- 右键壁纸 → 属性可设置背景类型、背景文件、背景地址、背景不透明度、模糊和暗色遮罩。
+-「全局组件不透明度」和「背景不透明度」是分开的两个滑块：前者只改卡片/Dock/媒体卡/状态条底色，后者只改图片或视频背景。
+- Web 壁纸的视频背景只保证 WebM / OGV / OGG；MP4 等格式请用图片，或让壁纸库回退到封面图。
 
-四、可交互 API
-- 用户属性：时钟/组件/强调色/卡片透明度/媒体信息/音频可视化/快捷方式/背景。
+四、壁纸库快速选择（需要 companion）
+1. 保持 companion 运行，复制它打印的带 token 地址。
+2. 设置 → 背景 → 在「助手地址」填入该地址，点「从壁纸库选择」。
+3. companion 会读取 Wallpaper Engine 的 myprojects / 431960 / backup 和 Workshop 431960 项目；点封面即可应用。
+4. 图片/Scene/Web 项目使用 preview 封面；video 项目只有 WebM/OGV 直接作为视频背景，其他使用封面。
+
+五、可交互 API
+- 用户属性：时钟/组件/强调色/全局组件不透明度/媒体信息/音频可视化/快捷方式/背景。
 - 系统媒体：歌名、艺术家、专辑、封面、主色、播放状态、进度。
 - 音频可视化：128 个频段（左 0-63，右 64-127）。
 - 主机数据：FPS、媒体、音频、视口来自 Wallpaper API，不经过 Go 后端。
 - 鼠标/键盘：Web 壁纸的输入受 Wallpaper Engine 桌面层级限制；需要交互时先把桌面图标隐藏，
   或在 Wallpaper Engine 设置里给「隐藏桌面图标」分配热键。
 
-五、重要限制
+六、重要限制
 - 不要把这个包发布到 Steam Workshop；project.json 已设 visibility=private。
 - .pkg 不能装 Web 壁纸；.mpkg 是 Android 的 Scene/Video 导出，也不支持 Web。
-- 快捷方式枚举不在 Web Wallpaper API 里，必须由本地 companion 通过 Windows COM 读取。
+- 快捷方式枚举和壁纸库枚举都不在 Web Wallpaper API 里，必须由本地 companion 读取。
 `;
   fs.writeFileSync(path.join(projectDir, 'INSTALL.txt'), guide, 'utf8');
 }

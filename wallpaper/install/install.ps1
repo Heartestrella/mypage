@@ -71,4 +71,4 @@ if (-not $NoLaunch) {
 
 Write-Host ''
 Write-Host '完成。若壁纸没有立即切换，请在 Wallpaper Engine 的 Installed 里手动选择 go-homepage · Wallpaper。'
-Write-Host '桌面快捷方式：把 companion 打印的 http://127.0.0.1:17321/?token=... 填到壁纸属性「快捷方式助手地址」。'
+Write-Host '桌面快捷方式：把 companion 打印的 http://127.0.0.1:17321/?token=... 填到壁纸属性「快捷方式 / 壁纸库助手地址」。'

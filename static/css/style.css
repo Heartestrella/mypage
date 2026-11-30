@@ -2865,3 +2865,69 @@ body.editing .player-dock { left: 224px; }
   .settings-window .editor-head { border-radius: 14px 14px 0 0; }
   body.editing .player-dock { left: 12px; }
 }
+
+/* 全局组件不透明度：只改组件底色，不动文字和图标 */
+.grid .card {
+  background-color: color-mix(in srgb, var(--color-card) var(--ui-card-pct, 100%), transparent);
+}
+
+/* 壁纸库选择器 */
+.modal-card.library-modal { width: min(920px, 100%); }
+.library-picker { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.library-tools { display: flex; align-items: center; gap: 8px; }
+.library-search {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-foreground);
+  font-size: var(--text-ui-sm);
+}
+.library-search:focus { outline: none; border-color: var(--color-border-hover); }
+.library-status { color: var(--color-foreground-subtle); font-size: var(--text-ui-xs); }
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 10px;
+  max-height: min(58dvh, 520px);
+  overflow-y: auto;
+  padding: 2px;
+}
+.library-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms var(--motion-ease), box-shadow 140ms ease;
+}
+.library-card:hover {
+  border-color: var(--color-border-hover);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+  transform: translateY(-2px);
+}
+.library-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--color-surface);
+  color: var(--color-foreground-subtlest);
+  font-size: 10px;
+}
+.library-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.library-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 9px 9px; }
+.library-info strong { overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.library-info em { color: var(--color-foreground-subtle); font-size: 9px; font-style: normal; }
+[data-motion="off"] .library-card { transition: none; }
+.library-note { line-height: 1.35; }
