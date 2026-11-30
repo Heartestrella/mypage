@@ -26,6 +26,12 @@ must(!project.workshopid, 'project.json 不包含 workshopid');
 must(project.supportsaudioprocessing === true, 'project.json 开启 supportsaudioprocessing');
 must(Array.isArray(project.tags) && project.tags.length > 0, 'project.json 至少有 1 个 tag');
 must(project.preview === 'preview.png', 'project.json preview=preview.png');
+const props = project.general?.properties || {};
+must(props.backgroundtype?.type === 'combo', 'project.json 有背景类型属性');
+must(props.backgroundfile?.type === 'file', 'project.json 有背景文件属性');
+must(props.backgroundopacity?.type === 'slider', 'project.json 有背景不透明度属性');
+must(props.backgroundblur?.type === 'slider', 'project.json 有背景模糊属性');
+must(props.backgrounddim?.type === 'slider', 'project.json 有背景暗色遮罩属性');
 
 for (const rel of [
   'wallpaper/wallpaper-bridge.js',
@@ -67,6 +73,11 @@ if (process.argv.includes('--built')) {
   const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
   must(html.includes('wallpaper.css'), 'index.html 注入 wallpaper.css');
   must(html.includes('wallpaper-bridge.js'), 'index.html 注入 wallpaper-bridge.js');
+  must(html.includes('settings-window'), 'index.html 使用右上角设置浮窗');
+  must(html.includes('pageBg'), 'index.html 包含背景层');
+  const bridge = fs.readFileSync(path.join(dir, 'wallpaper-bridge.js'), 'utf8');
+  must(bridge.includes('gh-wallpaper-host'), 'bridge 向页面广播 Wallpaper API 数据');
+  must(bridge.includes('backgroundtype'), 'bridge 读取背景类型属性');
   const zips = fs.existsSync(path.join(root, 'dist'))
     ? fs.readdirSync(path.join(root, 'dist')).filter((f) => f.endsWith('.zip'))
     : [];

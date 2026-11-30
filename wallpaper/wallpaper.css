@@ -36,16 +36,25 @@ html.we-wallpaper .app {
   min-height: 100dvh;
 }
 
-/* 壁纸不需要标题栏、侧栏、状态栏、设置面板 */
+/* 壁纸不需要标题栏、状态栏，但保留可收缩侧栏与设置浮窗 */
 html.we-wallpaper .titlebar,
-html.we-wallpaper .rail,
-html.we-wallpaper .statusbar,
-html.we-wallpaper .editor {
+html.we-wallpaper .statusbar {
   display: none !important;
 }
 
+html.we-wallpaper .rail {
+  display: flex !important;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  background: color-mix(in srgb, var(--color-sidebar) 34%, transparent);
+  border-right-color: color-mix(in srgb, var(--color-border) 52%, transparent);
+  backdrop-filter: blur(24px) saturate(1.14);
+  -webkit-backdrop-filter: blur(24px) saturate(1.14);
+}
+
 html.we-wallpaper .workspace {
-  display: block;
+  display: flex;
   height: 100%;
   min-height: 0;
 }
@@ -53,8 +62,12 @@ html.we-wallpaper .workspace {
 html.we-wallpaper .main {
   height: 100%;
   max-width: none;
-  padding: 26px 30px 150px;
+  padding: 20px 28px 150px;
   overflow: auto;
+}
+
+html.we-wallpaper .page-strip {
+  margin-bottom: 6px;
 }
 
 html.we-wallpaper .hero {
@@ -64,6 +77,20 @@ html.we-wallpaper .hero {
 html.we-wallpaper .grid {
   padding-bottom: 12px;
 }
+
+html.we-wallpaper .page-bg {
+  background: var(--color-background);
+}
+
+html.we-wallpaper .editor.settings-window {
+  top: 18px;
+  right: 18px;
+  height: min(760px, calc(100dvh - 36px));
+  max-height: calc(100dvh - 36px);
+  background: color-mix(in srgb, var(--color-popover) 88%, transparent);
+  border-color: color-mix(in srgb, var(--color-border-hover) 68%, transparent);
+}
+
 
 html.we-wallpaper .grid .card {
   background-color: color-mix(in srgb, var(--color-card) var(--we-card-pct), transparent);
@@ -87,8 +114,9 @@ html.we-wallpaper.we-hide-status .we-status { display: none; }
 /* 状态条 */
 .we-status {
   position: fixed;
-  top: 18px;
+  top: auto;
   right: 22px;
+  bottom: 18px;
   z-index: 30;
   display: flex;
   align-items: center;
@@ -299,4 +327,26 @@ html.we-paused .we-audio { opacity: 0.16; }
   .we-dock { right: 14px; bottom: 12px; left: 14px; width: auto; min-width: 0; }
   .we-nowplaying { right: 14px; bottom: 112px; }
   .we-status { top: 12px; right: 14px; }
+}
+
+/* 壁纸模式：侧栏占位后，Dock 不再压住导航 */
+html.we-wallpaper .we-dock {
+  left: 248px;
+  width: min(520px, calc(100vw - 620px));
+}
+html[data-rail="collapsed"].we-wallpaper .we-dock {
+  left: 92px;
+  width: min(520px, calc(100vw - 470px));
+}
+body.editing .we-status,
+body.editing .we-nowplaying,
+body.editing .we-dock {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  html.we-wallpaper .we-dock { left: 14px; width: auto; }
+  html[data-rail="collapsed"].we-wallpaper .we-dock { left: 14px; width: auto; }
+  html.we-wallpaper .rail { position: static; height: auto; }
 }

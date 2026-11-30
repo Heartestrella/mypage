@@ -1,63 +1,74 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="dark" data-rail="expanded">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>go-homepage</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23161616'/%3E%3Ctext x='50' y='66' font-family='monospace' font-size='48' font-weight='700' text-anchor='middle' fill='%23f5f5f5'%3E%E2%9D%AF%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./css/style.css?v=20261130j">
+  <link rel="stylesheet" href="./css/style.css?v=20261130m">
   <link id="customCss" rel="stylesheet" href="data:text/css,,">
 </head>
 <body>
+<div class="page-bg" id="pageBg" data-mode="theme" hidden aria-hidden="true">
+  <div class="page-bg-media" id="pageBgMedia"></div>
+  <video class="page-bg-video" id="pageBgVideo" muted loop playsinline preload="metadata" hidden></video>
+  <div class="page-bg-scrim"></div>
+</div>
+
 <div class="app">
   <header class="titlebar">
     <div class="tb-left">
+      <button id="sidebarToggle" class="tb-btn icon" title="收起侧栏" aria-label="收起侧栏" aria-pressed="false">☰</button>
       <span class="tb-logo" aria-hidden="true">❯</span>
       <span class="tb-name" id="tbName">go-homepage</span>
-      <span class="tb-crumb">~/static</span>
+      <span class="tb-crumb" id="tbCrumb">~/pages/主页</span>
     </div>
     <div class="tb-right">
-      <span class="chip chip-ok" id="onlineChip"><i class="dot ok"></i>直连</span>
+      <span class="chip chip-ok" id="onlineChip"><i class="dot ok"></i><span id="hostChip">本地</span></span>
       <button id="themeBtn" class="tb-btn icon" title="切换主题" aria-label="切换主题">◐</button>
       <button id="editBtn" class="tb-btn" title="打开设置">设置</button>
     </div>
   </header>
 
   <div class="workspace">
-    <aside class="rail" aria-label="导航">
-      <div class="rail-section">
-        <div class="rail-label">工作区</div>
-        <button class="rail-item active" data-nav="overview">
-          <span class="rail-ico" aria-hidden="true">▤</span><span>概览</span>
-        </button>
-        <button class="rail-item" data-nav="widgets">
-          <span class="rail-ico" aria-hidden="true">▦</span><span>组件</span>
-          <span class="rail-count" id="railWidgetCount">0</span>
-        </button>
-        <button class="rail-item" data-nav="plugins">
-          <span class="rail-ico" aria-hidden="true">⌘</span><span>插件</span>
-        </button>
-        <button class="rail-item" data-nav="style">
-          <span class="rail-ico" aria-hidden="true">◧</span><span>外观</span>
+    <aside class="rail" id="rail" aria-label="主页面导航">
+      <div class="rail-head">
+        <span class="tb-logo" aria-hidden="true">❯</span>
+        <span class="rail-brand-text">go-homepage</span>
+        <button id="railCollapse" class="rail-collapse" type="button" title="收起侧栏" aria-label="收起侧栏">«</button>
+      </div>
+
+      <div class="rail-section rail-pages-section">
+        <div class="rail-label">主页面</div>
+        <div class="rail-pages" id="railPages"></div>
+        <button class="rail-add" id="addPageBtn" type="button" title="新建主页面">
+          <span class="rail-ico" aria-hidden="true">＋</span><span class="rail-text">新建页面</span>
         </button>
       </div>
 
-      <div class="rail-section rail-meta">
-        <div class="rail-label">会话</div>
-        <div class="rail-kv"><span>主题</span><span id="railTheme" class="mono">dark</span></div>
-        <div class="rail-kv"><span>列数</span><span id="railCols" class="mono">4</span></div>
-        <div class="rail-kv"><span>版本</span><span id="railVersion" class="mono">—</span></div>
-      </div>
-
-      <div class="rail-foot">
-        <span class="mono" id="railClock">--:--</span>
-        <span class="rail-foot-dot">·</span>
-        <span class="mono" id="railTz">local</span>
+      <div class="rail-bottom">
+        <button class="rail-item" id="sidebarSettings" type="button" title="打开设置">
+          <span class="rail-ico" aria-hidden="true">⚙</span><span class="rail-text">设置</span>
+        </button>
+        <div class="rail-mini">
+          <span class="mono" id="railClock">--:--</span>
+          <span class="rail-mini-sep">·</span>
+          <span id="railHost">Wallpaper API</span>
+        </div>
       </div>
     </aside>
 
     <main class="main">
+      <div class="page-strip">
+        <div class="page-strip-title">
+          <span class="page-kicker">MAIN PAGE</span>
+          <h1 id="pageTitle">主页</h1>
+          <span id="pageMeta" class="page-meta">0 个组件</span>
+        </div>
+        <button class="page-add-quick" id="pageAddQuick" type="button" title="新建主页面">＋ 新页面</button>
+      </div>
+
       <section class="hero">
         <div class="clock">
           <div class="clock-time">
@@ -97,24 +108,41 @@
   </footer>
 </div>
 
-<!-- 设置面板 -->
-<aside class="editor" id="editor" aria-hidden="true" aria-label="页面设置">
+<!-- 设置：右上角浮动窗口 -->
+<aside class="editor settings-window" id="editor" aria-hidden="true" aria-label="页面设置">
   <div class="editor-head">
-    <div>
+    <div class="settings-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="editor-title">
       <h2>设置</h2>
-      <p>修改即时预览，保存到当前浏览器</p>
+      <p>页面、组件、背景与运行时信息</p>
     </div>
-    <button class="tb-btn icon" id="editorClose" aria-label="关闭">✕</button>
+    <button class="tb-btn icon" id="editorClose" aria-label="关闭设置">✕</button>
   </div>
 
   <div class="tabs" role="tablist">
-    <button class="tab active" data-tab="widgets" role="tab">组件</button>
+    <button class="tab active" data-tab="pages" role="tab">页面</button>
+    <button class="tab" data-tab="widgets" role="tab">组件</button>
     <button class="tab" data-tab="plugins" role="tab">插件</button>
     <button class="tab" data-tab="style" role="tab">外观</button>
+    <button class="tab" data-tab="background" role="tab">背景</button>
+    <button class="tab" data-tab="about" role="tab">关于</button>
   </div>
 
   <div class="editor-body">
-    <div class="tab-pane active" data-pane="widgets">
+    <div class="tab-pane active" data-pane="pages">
+      <div class="pane-tip">每个主页面有独立的组件布局；点击侧栏切换，设置里改名或删除。</div>
+      <div class="page-editor-list" id="pageEditorList"></div>
+      <button class="btn block" id="addPageBtn2" type="button">＋ 新建主页面</button>
+      <div class="css-block">
+        <div class="css-head"><span>侧栏</span><span class="hint">收缩状态会保存</span></div>
+        <label class="field switch-field">
+          <span>收起侧栏 <em class="hint">收起后只显示图标，主区会自动让出宽度</em></span>
+          <input id="cfgRailCollapsed" type="checkbox">
+        </label>
+      </div>
+    </div>
+
+    <div class="tab-pane" data-pane="widgets">
       <div class="pane-tip">首页拖标题栏移动、拖边角缩放 · 右键编辑 / 删除 / 添加 · 列表拖动排序</div>
       <div class="w-list" id="widgetList"></div>
       <button class="btn block" id="addWidgetBtn">＋ 添加组件</button>
@@ -224,6 +252,48 @@
         <p class="css-hint">变量：--color-background / --color-card / --color-border / --color-foreground / --color-brand / --radius-xl</p>
       </div>
     </div>
+
+    <div class="tab-pane" data-pane="background">
+      <div class="pane-tip">背景层独立于组件；图片/视频会铺满窗口，样式与透明度只影响背景层。</div>
+      <label class="field">
+        <span>背景类型</span>
+        <select id="cfgBgMode">
+          <option value="theme">主题渐变</option>
+          <option value="image">静态图片</option>
+          <option value="video">循环视频</option>
+          <option value="none">纯色</option>
+        </select>
+      </label>
+      <label class="field" id="bgUrlField">
+        <span>背景地址 <em class="hint">HTTPS / file:///；Wallpaper Engine 也可在属性里选文件</em></span>
+        <input id="cfgBgUrl" type="text" spellcheck="false" placeholder="https://... 或 file:///C:/Pictures/bg.jpg">
+      </label>
+      <label class="field">
+        <span>背景不透明度 <em id="bgOpacityVal">72%</em></span>
+        <input id="cfgBgOpacity" type="range" min="0" max="1" step="0.01" value="0.72">
+      </label>
+      <label class="field">
+        <span>背景模糊 <em id="bgBlurVal">0 px</em></span>
+        <input id="cfgBgBlur" type="range" min="0" max="40" step="1" value="0">
+      </label>
+      <label class="field switch-field">
+        <span>暗色遮罩 <em class="hint">提升文字可读性；关闭后更接近原图</em></span>
+        <input id="cfgBgDim" type="checkbox" checked>
+      </label>
+      <div class="css-block">
+        <div class="css-head"><span>Wallpaper Engine</span><span class="hint">属性优先</span></div>
+        <p class="css-hint">壁纸模式下，右键壁纸 → 属性可设置背景类型、文件地址、不透明度与模糊；这里的值作为普通浏览器预览的默认值。</p>
+      </div>
+    </div>
+
+    <div class="tab-pane" data-pane="about">
+      <div class="pane-tip">运行时信息集中在这里，右侧不再堆状态文字。</div>
+      <div class="about-grid" id="aboutGrid"></div>
+      <div class="css-block">
+        <div class="css-head"><span>数据源</span><span class="hint">Wallpaper API</span></div>
+        <p class="css-hint">壁纸模式只读取 Wallpaper Engine 的媒体、音频、FPS 与用户属性；不启动 Go 伴生后端，也不请求主机 CPU / 磁盘信息。</p>
+      </div>
+    </div>
   </div>
 
   <div class="editor-foot">
@@ -249,7 +319,7 @@
 
 <div class="toast-wrap" id="toastWrap"></div>
 
-<script src="./vendor/lyrica.min.js?v=20261130j"></script>
-<script src="./js/app.js?v=20261130j"></script>
+<script src="./vendor/lyrica.min.js?v=20261130m"></script>
+<script src="./js/app.js?v=20261130m"></script>
 </body>
 </html>

@@ -27,6 +27,12 @@
     shortcutlimit: 12,
     showstatus: true,
     theme: 'dark',
+    backgroundtype: 'theme',
+    backgroundurl: '',
+    backgroundfile: '',
+    backgroundopacity: 0.72,
+    backgroundblur: 0,
+    backgrounddim: 0.28,
   };
 
   const state = {
@@ -68,11 +74,14 @@
       if (properties && Number.isFinite(Number(properties.fps))) {
         state.fps = Math.max(0, Number(properties.fps));
       }
+      emitHost();
     },
     setPaused(isPaused) {
       state.paused = Boolean(isPaused);
       root.classList.toggle('we-paused', state.paused);
+      window.dispatchEvent(new CustomEvent('gh-wallpaper-pause', { detail: { paused: state.paused } }));
       if (!state.paused) startAudioLoop();
+      emitHost();
     },
   };
 
@@ -85,6 +94,22 @@
     if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return '';
     const rgb = parts.map((n) => Math.max(0, Math.min(255, Math.round(n * 255))));
     return `rgb(${rgb.join(', ')})`;
+  }
+
+  // 把 Wallpaper Engine 的运行时数据交给页面；页面据此渲染“关于”和运行状态组件。
+  function emitHost() {
+    const detail = {
+      isWallpaper: isWallpaperEngine(),
+      props: { ...state.props },
+      fps: state.fps,
+      paused: state.paused,
+      media: { ...state.media },
+      audio: state.audio.slice(0, 128),
+      at: Date.now(),
+    };
+    window.__ghWallpaperHost = detail;
+    window.dispatchEvent(new CustomEvent('gh-wallpaper-host', { detail }));
+    return detail;
   }
 
   function applyProperties() {
@@ -119,6 +144,8 @@
     } else {
       window.clearTimeout(state.dockTimer);
     }
+
+    emitHost();
   }
 
   function isWallpaperEngine() {
@@ -197,6 +224,7 @@
       fill.style.width = `${pct}%`;
     }
     el.classList.toggle('is-paused', m.state === 1);
+    emitHost();
   }
 
   // ---------------------------------------------------------
@@ -451,6 +479,8 @@
     applyProperties();
     renderNowPlaying();
     renderDock();
+    emitHost();
+    window.setInterval(emitHost, 2000);
     // 普通浏览器不会触发 applyUserProperties，给一个可调试的默认值。
     if (!isWallpaperEngine()) {
       root.classList.add('we-browser-preview');

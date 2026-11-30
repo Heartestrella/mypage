@@ -119,6 +119,9 @@
     version: '1.0.0',
     updatedAt: 0,
     storeMeta: null,
+    wallpaperHost: null,
+    bgVideoUrl: '',
+    hostRefreshTimer: 0,
   };
 
   // =========================================================
@@ -427,6 +430,16 @@
     motion: 'full',
     skin: 'zcode',
     columns: 4,
+    background: {
+      mode: 'theme',
+      url: '',
+      opacity: 0.72,
+      blur: 0,
+      dim: 0.28,
+    },
+    ui: {
+      sidebarCollapsed: false,
+    },
     search: {
       engine: 'bing',
       engines: [
@@ -508,9 +521,52 @@
     if (!['full', 'subtle', 'off'].includes(out.motion)) out.motion = 'full';
     if (!['zcode', 'vercel', 'linear', 'github', 'catppuccin', 'nord'].includes(out.skin)) out.skin = 'zcode';
     const types = new Set(STATIC_PRESETS.map((p) => p.type));
-    out.widgets = Array.isArray(cfg && cfg.widgets)
-      ? cfg.widgets.filter((w) => w && types.has(w.type))
-      : [];
+    const cleanWidgets = (list) => (Array.isArray(list) ? list : [])
+      .filter((w) => w && types.has(w.type))
+      .map((w) => deepClone(w));
+
+    let pages = [];
+    if (Array.isArray(cfg && cfg.pages)) {
+      pages = cfg.pages
+        .filter((p) => p && typeof p === 'object')
+        .map((p, i) => ({
+          id: String(p.id || `page-${i + 1}`).replace(/[^\w-]/g, '') || `page-${i + 1}`,
+          name: String(p.name || `页面 ${i + 1}`).slice(0, 28),
+          icon: String(p.icon || '◫').slice(0, 2),
+          widgets: cleanWidgets(p.widgets),
+        }));
+    }
+
+    if (!pages.length) {
+      pages = [{
+        id: 'home',
+        name: '主页',
+        icon: '⌂',
+        widgets: cleanWidgets(cfg && cfg.widgets),
+      }];
+    }
+
+    const seen = new Set();
+    pages.forEach((p, i) => {
+      let id = p.id || `page-${i + 1}`;
+      while (seen.has(id)) id = `${id}-${i + 1}`;
+      seen.add(id);
+      p.id = id;
+    });
+
+    const active = pages.find((p) => p.id === (cfg && cfg.activePage)) || pages[0];
+    out.pages = pages;
+    out.activePage = active.id;
+    // widgets 始终是当前页的别名，旧代码 / 旧组件操作不需要知道 pages 的存在。
+    out.widgets = active.widgets;
+    out.background = Object.assign(deepClone(DEFAULT_CONFIG.background), (cfg && cfg.background) || {});
+    if (!['theme', 'image', 'video', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
+    out.background.opacity = clamp(Number.isFinite(Number(out.background.opacity)) ? Number(out.background.opacity) : 0.72, 0, 1);
+    out.background.blur = clamp(Number.isFinite(Number(out.background.blur)) ? Number(out.background.blur) : 0, 0, 40);
+    out.background.dim = clamp(Number.isFinite(Number(out.background.dim)) ? Number(out.background.dim) : 0.28, 0, 0.8);
+    out.ui = Object.assign(deepClone(DEFAULT_CONFIG.ui), (cfg && cfg.ui) || {});
+    out.ui.sidebarCollapsed = Boolean(out.ui.sidebarCollapsed);
+
     if (Number((cfg && cfg.schemaVersion) || 0) < 2) {
       const present = new Set(out.widgets.map((w) => w.type));
       for (const w of deepClone(DEFAULT_CONFIG.widgets)) {
@@ -522,6 +578,17 @@
     }
     out.schemaVersion = 2;
     return out;
+  }
+
+  function activePage() {
+    return (state.config && state.config.pages || []).find((p) => p.id === state.config.activePage)
+      || (state.config && state.config.pages && state.config.pages[0])
+      || null;
+  }
+
+  function syncActivePage() {
+    const page = activePage();
+    if (page && state.config) page.widgets = state.config.widgets || [];
   }
 
   function loadSavedConfig() {
@@ -536,6 +603,7 @@
   }
 
   function persistConfig() {
+    syncActivePage();
     localStorage.setItem(STORE_KEY, JSON.stringify(state.config));
   }
 
@@ -786,6 +854,24 @@
   }
 
   async function fetchRuntime() {
+    const h = state.wallpaperHost;
+    if (h?.isWallpaper) {
+      const m = h.media || {};
+      const stateText = ['停止', '暂停', '播放'][Number(m.state)] || '未知';
+      const audio = Array.isArray(h.audio) ? h.audio : [];
+      return {
+        values: [
+          { label: '数据源', value: 'Wallpaper API' },
+          { label: '渲染帧率', value: h.fps ? `${h.fps} FPS` : '—' },
+          { label: '系统媒体', value: m.title || '未播放' },
+          { label: '播放状态', value: m.title ? stateText : '—' },
+          { label: '音频频段', value: audio.length ? '128 频段 · 已接入' : '未接入' },
+          { label: '视口', value: `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio || 1}x` },
+        ],
+        note: 'Wallpaper Engine 运行时数据，不经过 Go 后端',
+      };
+    }
+
     const nav = navigator;
     const mem = performance.memory || null;
     let storage = null;
@@ -1013,8 +1099,9 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.9-static';
+      state.version = '0.10-static';
       applySavedCss();
+      if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       applyConfig();
       renderAll();
       startClock();
@@ -1059,10 +1146,277 @@
     applyTheme();
     applySkin();
     applyMotion();
+    applySidebarState();
     buildSearchEngines();
     syncEditorFields();
     updateGridCols();
+    renderRailPages();
+    renderPageChrome();
+    applyBackground();
     refreshStatus(true);
+  }
+
+  // =========================================================
+  // 多主页面 / 侧栏
+  // =========================================================
+  function renderRailPages() {
+    const wrap = $('#railPages');
+    if (!wrap || !state.config) return;
+    const pages = state.config.pages || [];
+    wrap.innerHTML = pages.map((p) => {
+      const active = p.id === state.config.activePage;
+      return `<button type="button" class="rail-item rail-page${active ? ' active' : ''}" data-page="${esc(p.id)}" title="${esc(p.name)}">
+        <span class="rail-ico" aria-hidden="true">${esc(p.icon || '◫')}</span>
+        <span class="rail-text rail-page-name">${esc(p.name)}</span>
+        <span class="rail-count">${(p.widgets || []).length}</span>
+      </button>`;
+    }).join('');
+    requestAnimationFrame(syncRailIndicators);
+  }
+
+  function renderPageChrome() {
+    const p = activePage();
+    if (!p || !state.config) return;
+    const title = $('#pageTitle');
+    const meta = $('#pageMeta');
+    const crumb = $('#tbCrumb');
+    const name = p.name || '主页';
+    if (title) title.textContent = name;
+    if (meta) meta.textContent = `${(p.widgets || []).length} 个组件 · ${state.config.pages.length} 个页面`;
+    if (crumb) crumb.textContent = `~/pages/${name}`;
+    document.title = state.config.title ? `${state.config.title} / ${name}` : name;
+  }
+
+  function renderPageEditor() {
+    const wrap = $('#pageEditorList');
+    if (!wrap || !state.config) return;
+    const pages = state.config.pages || [];
+    wrap.innerHTML = pages.map((p) => {
+      const active = p.id === state.config.activePage;
+      return `<div class="page-edit-row${active ? ' active' : ''}" data-page-id="${esc(p.id)}">
+        <input class="page-icon-input" data-page-icon value="${esc(p.icon || '◫')}" maxlength="2" aria-label="页面图标" spellcheck="false">
+        <input class="page-name-input" data-page-name value="${esc(p.name || '')}" aria-label="页面名称" spellcheck="false">
+        <span class="page-edit-count">${(p.widgets || []).length}</span>
+        <button type="button" class="page-del" data-page-del title="删除页面" aria-label="删除页面">✕</button>
+      </div>`;
+    }).join('');
+  }
+
+  function switchPage(id) {
+    if (!state.config) return;
+    const pages = state.config.pages || [];
+    const page = pages.find((p) => p.id === id);
+    if (!page) return;
+    if (page.id === state.config.activePage) return;
+    syncActivePage();
+    state.config.activePage = page.id;
+    state.config.widgets = page.widgets || [];
+    persistConfig();
+    renderRailPages();
+    renderPageChrome();
+    renderAll();
+    renderPageEditor();
+  }
+
+  function createPage() {
+    if (!state.config) return;
+    const pages = state.config.pages || (state.config.pages = []);
+    const page = {
+      id: `page-${Date.now().toString(36)}`,
+      name: `页面 ${pages.length + 1}`,
+      icon: '◫',
+      widgets: [],
+    };
+    pages.push(page);
+    state.config.activePage = page.id;
+    state.config.widgets = page.widgets;
+    persistConfig();
+    renderRailPages();
+    renderPageChrome();
+    renderAll();
+    renderPageEditor();
+    if (state.editing) switchTab('pages');
+    toast('已新建页面，可在设置里改名');
+  }
+
+  function deletePage(id) {
+    if (!state.config) return;
+    const pages = state.config.pages || [];
+    if (pages.length <= 1) { toast('至少保留一个主页面', 'err'); return; }
+    const idx = pages.findIndex((p) => p.id === id);
+    if (idx < 0) return;
+    const wasActive = pages[idx].id === state.config.activePage;
+    pages.splice(idx, 1);
+    if (wasActive) {
+      const next = pages[Math.min(idx, pages.length - 1)] || pages[0];
+      state.config.activePage = next.id;
+      state.config.widgets = next.widgets || [];
+    }
+    persistConfig();
+    renderRailPages();
+    renderPageChrome();
+    renderAll();
+    renderPageEditor();
+    toast('页面已删除');
+  }
+
+  function applySidebarState() {
+    const collapsed = Boolean(state.config?.ui?.sidebarCollapsed);
+    document.documentElement.dataset.rail = collapsed ? 'collapsed' : 'expanded';
+    const btn = $('#railCollapse');
+    if (btn) {
+      btn.textContent = collapsed ? '»' : '«';
+      btn.title = collapsed ? '展开侧栏' : '收起侧栏';
+      btn.setAttribute('aria-label', btn.title);
+    }
+    const top = $('#sidebarToggle');
+    if (top) top.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
+    const check = $('#cfgRailCollapsed');
+    if (check) check.checked = collapsed;
+  }
+
+  function toggleSidebar() {
+    if (!state.config) return;
+    state.config.ui = state.config.ui || {};
+    state.config.ui.sidebarCollapsed = !state.config.ui.sidebarCollapsed;
+    applySidebarState();
+    persistSoon();
+    updateGridCols();
+  }
+
+  // =========================================================
+  // 背景：主题渐变 / 图片 / 视频
+  // =========================================================
+  function mediaUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^[a-zA-Z]:[\\/]/.test(s)) return `file:///${s.replace(/\\/g, '/')}`;
+    if (s.startsWith('\\\\')) return `file://${s.replace(/\\/g, '/')}`;
+    return s;
+  }
+
+  function numberOr(value, fallback) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function resolvedBackground() {
+    const cfg = state.config?.background || {};
+    const hostActive = Boolean(state.wallpaperHost?.isWallpaper);
+    const host = hostActive ? (state.wallpaperHost?.props || {}) : {};
+    const mode = String(host.backgroundtype || cfg.mode || 'theme');
+    const url = mediaUrl(host.backgroundurl || host.backgroundfile || cfg.url || '');
+    return {
+      mode: ['theme', 'image', 'video', 'none'].includes(mode) ? mode : 'theme',
+      url,
+      opacity: clamp(numberOr(host.backgroundopacity, numberOr(cfg.opacity, 0.72)), 0, 1),
+      blur: clamp(numberOr(host.backgroundblur, numberOr(cfg.blur, 0)), 0, 40),
+      dim: clamp(numberOr(host.backgrounddim, numberOr(cfg.dim, 0.28)), 0, 0.8),
+    };
+  }
+
+  function applyBackground() {
+    const bg = resolvedBackground();
+    const pageBg = $('#pageBg');
+    const media = $('#pageBgMedia');
+    const video = $('#pageBgVideo');
+    if (!pageBg || !media || !video) return;
+    const hasMedia = (bg.mode === 'image' || bg.mode === 'video') && Boolean(bg.url);
+    pageBg.hidden = !hasMedia;
+    pageBg.dataset.mode = bg.mode;
+    document.documentElement.dataset.bg = bg.mode;
+    document.body.classList.toggle('has-bg', hasMedia);
+    document.documentElement.style.setProperty('--bg-opacity', String(bg.opacity));
+    document.documentElement.style.setProperty('--bg-blur', `${bg.blur}px`);
+    document.documentElement.style.setProperty('--bg-dim', String(bg.dim));
+
+    if (bg.mode === 'image' && bg.url) {
+      video.pause();
+      video.hidden = true;
+      media.hidden = false;
+      media.style.backgroundImage = `url(${JSON.stringify(bg.url)})`;
+    } else if (bg.mode === 'video' && bg.url) {
+      media.hidden = true;
+      media.style.backgroundImage = '';
+      video.hidden = false;
+      if (state.bgVideoUrl !== bg.url) {
+        state.bgVideoUrl = bg.url;
+        video.src = bg.url;
+        video.load();
+      }
+      const paused = Boolean(state.wallpaperHost?.paused) || document.documentElement.classList.contains('we-paused');
+      if (paused) video.pause();
+      else video.play().catch(() => {});
+    } else {
+      video.pause();
+      video.hidden = true;
+      media.hidden = true;
+      media.style.backgroundImage = '';
+      state.bgVideoUrl = '';
+    }
+  }
+
+  function syncBackgroundFields() {
+    const bg = state.config?.background || {};
+    const mode = ['theme', 'image', 'video', 'none'].includes(bg.mode) ? bg.mode : 'theme';
+    const modeEl = $('#cfgBgMode');
+    if (modeEl) modeEl.value = mode;
+    const urlEl = $('#cfgBgUrl');
+    if (urlEl) urlEl.value = bg.url || '';
+    const opacityEl = $('#cfgBgOpacity');
+    if (opacityEl) opacityEl.value = String(numberOr(bg.opacity, 0.72));
+    const opacityVal = $('#bgOpacityVal');
+    if (opacityVal) opacityVal.textContent = `${Math.round(numberOr(bg.opacity, 0.72) * 100)}%`;
+    const blurEl = $('#cfgBgBlur');
+    if (blurEl) blurEl.value = String(numberOr(bg.blur, 0));
+    const blurVal = $('#bgBlurVal');
+    if (blurVal) blurVal.textContent = `${numberOr(bg.blur, 0)} px`;
+    const dimEl = $('#cfgBgDim');
+    if (dimEl) dimEl.checked = numberOr(bg.dim, 0.28) > 0.01;
+    const urlField = $('#bgUrlField');
+    if (urlField) urlField.hidden = mode === 'theme' || mode === 'none';
+  }
+
+  function renderAbout() {
+    const wrap = $('#aboutGrid');
+    if (!wrap) return;
+    const h = state.wallpaperHost || null;
+    const m = h?.media || {};
+    const isWallpaper = Boolean(h?.isWallpaper);
+    const page = activePage();
+    const stateText = ['停止', '暂停', '播放'][Number(m.state)] || '未知';
+    const rows = [
+      ['数据源', isWallpaper ? 'Wallpaper Engine API' : '浏览器 / 静态数据'],
+      ['当前页面', page ? `${page.name} · ${(page.widgets || []).length} 个组件` : '—'],
+      ['页面数量', `${state.config?.pages?.length || 0} 个`],
+      ['渲染帧率', h?.fps ? `${h.fps} FPS` : '—'],
+      ['屏幕', `${window.innerWidth}×${window.innerHeight} · ${window.devicePixelRatio || 1}x`],
+      ['系统媒体', m.title || '未播放'],
+      ['播放状态', m.title ? stateText : '—'],
+      ['音频可视化', isWallpaper ? '128 频段 · Wallpaper API' : '浏览器预览'],
+      ['版本', `v${state.version || '1.0.0'}`],
+      ['说明', isWallpaper ? '不经过 Go 后端；主机数据来自壁纸 API' : '静态页，无 Go 后端'],
+    ];
+    wrap.innerHTML = rows.map(([k, v]) => `<div class="about-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+  }
+
+  function applyWallpaperHost(detail) {
+    state.wallpaperHost = detail || null;
+    applyBackground();
+    renderAbout();
+    refreshStatus(false);
+    if (state.hostRefreshTimer) clearTimeout(state.hostRefreshTimer);
+    state.hostRefreshTimer = setTimeout(() => {
+      (state.config?.widgets || []).filter((w) => w.type === 'runtime').forEach((w) => loadWidget(w, true));
+    }, 450);
+  }
+
+  function onWallpaperHostEvent(event) {
+    applyWallpaperHost(event.detail);
+  }
+
+  function isWallpaperMode() {
+    return Boolean(state.wallpaperHost?.isWallpaper);
   }
 
   function validHex(v) {
@@ -1150,12 +1504,12 @@
 
   function updateGridCols() {
     const width = window.innerWidth;
-    // 侧栏 208px；设置面板打开时占据左侧 360px 并替换侧栏
-    const rail = width > 960 ? (state.editing ? 0 : 208) : 0;
-    const editor = state.editing && width > 960 ? 360 : 0;
+    // 侧栏可收缩；设置窗是浮层，不再挤占主区宽度。
+    const collapsed = Boolean(state.config?.ui?.sidebarCollapsed);
+    const rail = width > 960 ? (collapsed ? 76 : 232) : 0;
     const pad = width > 1200 ? 40 : width > 960 ? 32 : 24;
-    const avail = width - rail - editor - pad;
-    const fullAvail = width - (width > 960 ? 208 : 0) - pad;
+    const avail = width - rail - pad;
+    const fullAvail = width - (width > 960 ? (collapsed ? 76 : 232) : 0) - pad;
     const maxByWidth = fullAvail < 520 ? 1 : fullAvail < 900 ? 2 : fullAvail < 1180 ? 3 : fullAvail < 1500 ? 4 : fullAvail < 1800 ? 5 : 8;
     const fit = Math.max(1, Math.floor((avail + 12) / (172 + 12)));
     const max = Math.min(maxByWidth, fit);
@@ -1621,9 +1975,10 @@
     const h = now.getHours();
     const auto = h < 5 ? '夜深了' : h < 9 ? '早上好' : h < 12 ? '上午好'
       : h < 14 ? '中午好' : h < 18 ? '下午好' : h < 22 ? '晚上好' : '夜深了';
-    if (g) g.textContent = state.config?.subtitle
-      ? `${state.config.subtitle} · ${auto}`
-      : auto;
+    if (g) g.textContent = isWallpaperMode()
+      ? `${auto} · Wallpaper API`
+      : (state.config?.subtitle ? `${state.config.subtitle} · ${auto}` : auto);
+    if (state.editing) renderAbout();
   }
 
   function refreshStatus(resetUpdated) {
@@ -1636,6 +1991,10 @@
     const ver = `v${state.version || '1.0.0'}`;
     const sbv = $('#sbVersion');
     if (sbv) sbv.textContent = ver;
+    const sbr = $('#sbRefresh');
+    if (sbr) sbr.textContent = isWallpaperMode() ? 'Wallpaper API · 本地' : '浏览器直连 · JS 插件';
+    const rh = $('#railHost');
+    if (rh) rh.textContent = isWallpaperMode() ? 'Wallpaper API' : '本地';
     const rv = $('#railVersion');
     if (rv) rv.textContent = ver;
     if (resetUpdated || !state.updatedAt) state.updatedAt = Date.now();
@@ -1654,10 +2013,23 @@
     const grid = $('#grid');
     grid.innerHTML = '';
     const widgets = state.config?.widgets || [];
+    if (!widgets.length) {
+      grid.innerHTML = `<div class="page-empty">
+        <div class="page-empty-mark">＋</div>
+        <div class="page-empty-title">这个页面还是空的</div>
+        <div class="page-empty-desc">在设置里添加组件，或从其他页面复制一份布局。</div>
+        <button type="button" class="btn" data-empty-add>添加第一个组件</button>
+      </div>`;
+      const add = grid.querySelector('[data-empty-add]');
+      if (add) add.addEventListener('click', openAddModal);
+    }
     for (const w of widgets) grid.appendChild(buildCard(w));
     updateGridCols();
     for (const w of widgets) loadWidget(w);
     renderWidgetList();
+    renderRailPages();
+    if (state.editing && !document.activeElement?.closest('#pageEditorList')) renderPageEditor();
+    renderPageChrome();
     refreshStatus(false);
   }
 
@@ -3003,7 +3375,7 @@
   // 设置面板
   // =========================================================
   function setNavActive(name) {
-    $$('.rail-item').forEach((b) => b.classList.toggle('active', b.dataset.nav === name));
+    $$('.rail-item[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === name));
     requestAnimationFrame(syncRailIndicators);
   }
 
@@ -3016,10 +3388,11 @@
     $('#editBtn').classList.add('active');
     syncEditorFields();
     renderWidgetList();
+    renderPageEditor();
     loadCss();
     updateGridCols();
     const cur = $('.tab.active');
-    setNavActive(cur ? cur.dataset.tab : 'widgets');
+    setNavActive(cur ? cur.dataset.tab : 'pages');
   }
 
   function closeEditor() {
@@ -3051,12 +3424,20 @@
     $('#cfgMotion').value = ['full', 'subtle', 'off'].includes(c.motion) ? c.motion : 'full';
     $('#cfgColumns').value = c.columns || 4;
     $('#colsVal').textContent = c.columns || 4;
+    const railCheck = $('#cfgRailCollapsed');
+    if (railCheck) railCheck.checked = Boolean(c.ui?.sidebarCollapsed);
+    if (!document.activeElement?.closest('#pageEditorList')) renderPageEditor();
+    if (!document.activeElement?.closest('[data-pane="background"]')) syncBackgroundFields();
+    renderAbout();
   }
 
   function switchTab(name) {
     $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
     $$('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === name));
     if (name === 'plugins') renderPluginCatalog();
+    if (name === 'pages') renderPageEditor();
+    if (name === 'background') syncBackgroundFields();
+    if (name === 'about') renderAbout();
     if (state.editing) setNavActive(name);
     requestAnimationFrame(syncTabIndicators);
   }
@@ -3673,7 +4054,7 @@
     const rand = Math.random().toString(36).slice(2, 6);
     let id = `${type}-${rand}`;
     let i = 1;
-    const exists = () => (state.config.widgets || []).some((w) => w.id === id);
+    const exists = () => (state.config.pages || []).some((page) => (page.widgets || []).some((w) => w.id === id));
     while (exists()) {
       i += 1;
       id = `${type}-${rand}${i}`;
@@ -3859,15 +4240,51 @@
       try { hydratePluginSettings(collectForm()); } catch (_) { /* 表单还没就绪 */ }
     });
 
-    // 侧栏导航
-    $$('.rail-item').forEach((item) => {
-      item.addEventListener('click', () => {
-        const nav = item.dataset.nav;
-        if (nav === 'overview') { closeEditor(); return; }
-        if (!state.editing) openEditor();
-        switchTab(nav === 'style' ? 'style' : nav === 'plugins' ? 'plugins' : 'widgets');
-        updateGridCols();
-      });
+    // 侧栏：收缩、页面切换、设置
+    $('#railCollapse')?.addEventListener('click', toggleSidebar);
+    $('#sidebarToggle')?.addEventListener('click', toggleSidebar);
+    $('#railPages')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-page]');
+      if (btn) switchPage(btn.dataset.page);
+    });
+    $('#sidebarSettings')?.addEventListener('click', () => {
+      if (!state.editing) openEditor();
+      switchTab('pages');
+    });
+    $('#addPageBtn')?.addEventListener('click', createPage);
+    $('#pageAddQuick')?.addEventListener('click', createPage);
+    $('#addPageBtn2')?.addEventListener('click', createPage);
+    $('#cfgRailCollapsed')?.addEventListener('change', (e) => {
+      if (!state.config) return;
+      state.config.ui = state.config.ui || {};
+      state.config.ui.sidebarCollapsed = Boolean(e.target.checked);
+      applySidebarState();
+      updateGridCols();
+      persistSoon();
+    });
+    $('#pageEditorList')?.addEventListener('input', (e) => {
+      const row = e.target.closest('[data-page-id]');
+      const page = state.config?.pages?.find((p) => p.id === row?.dataset.pageId);
+      if (!page) return;
+      if (e.target.matches('[data-page-name]')) page.name = e.target.value.slice(0, 28) || '未命名';
+      if (e.target.matches('[data-page-icon]')) page.icon = e.target.value.slice(0, 2) || '◫';
+      renderRailPages();
+      renderPageChrome();
+      persistSoon();
+    });
+    $('#pageEditorList')?.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-page-del]');
+      if (!del) return;
+      const row = del.closest('[data-page-id]');
+      if (row) deletePage(row.dataset.pageId);
+    });
+
+    window.addEventListener('gh-wallpaper-host', onWallpaperHostEvent);
+    window.addEventListener('gh-wallpaper-pause', (e) => {
+      const video = $('#pageBgVideo');
+      if (!video) return;
+      if (e.detail?.paused) video.pause();
+      else if (document.documentElement.dataset.bg === 'video') video.play().catch(() => {});
     });
 
     // 外观设置
@@ -3875,7 +4292,7 @@
       state.config.title = e.target.value;
       const tbName = $('#tbName');
       if (tbName) tbName.textContent = e.target.value || 'go-homepage';
-      document.title = e.target.value || '主页';
+      renderPageChrome();
     });
     $('#cfgSubtitle').addEventListener('input', (e) => {
       state.config.subtitle = e.target.value;
@@ -3960,6 +4377,60 @@
       $('#colsVal').textContent = e.target.value;
       updateGridCols();
     });
+
+    // 背景
+    const bgMode = $('#cfgBgMode');
+    if (bgMode) {
+      bgMode.addEventListener('change', (e) => {
+        state.config.background = state.config.background || {};
+        state.config.background.mode = e.target.value;
+        syncBackgroundFields();
+        applyBackground();
+        persistSoon();
+      });
+    }
+    const bgUrl = $('#cfgBgUrl');
+    if (bgUrl) {
+      const applyUrl = () => {
+        state.config.background = state.config.background || {};
+        state.config.background.url = bgUrl.value.trim();
+        applyBackground();
+        persistSoon();
+      };
+      bgUrl.addEventListener('change', applyUrl);
+      bgUrl.addEventListener('input', debounce(applyUrl, 400));
+    }
+    const bgOpacity = $('#cfgBgOpacity');
+    if (bgOpacity) {
+      bgOpacity.addEventListener('input', (e) => {
+        state.config.background = state.config.background || {};
+        state.config.background.opacity = Number(e.target.value);
+        const val = $('#bgOpacityVal');
+        if (val) val.textContent = `${Math.round(Number(e.target.value) * 100)}%`;
+        applyBackground();
+      });
+      bgOpacity.addEventListener('change', persistSoon);
+    }
+    const bgBlur = $('#cfgBgBlur');
+    if (bgBlur) {
+      bgBlur.addEventListener('input', (e) => {
+        state.config.background = state.config.background || {};
+        state.config.background.blur = Number(e.target.value);
+        const val = $('#bgBlurVal');
+        if (val) val.textContent = `${e.target.value} px`;
+        applyBackground();
+      });
+      bgBlur.addEventListener('change', persistSoon);
+    }
+    const bgDim = $('#cfgBgDim');
+    if (bgDim) {
+      bgDim.addEventListener('change', (e) => {
+        state.config.background = state.config.background || {};
+        state.config.background.dim = e.target.checked ? 0.28 : 0;
+        applyBackground();
+        persistSoon();
+      });
+    }
 
     // CSS
     $('#cssApplyBtn').addEventListener('click', applyCssPreview);

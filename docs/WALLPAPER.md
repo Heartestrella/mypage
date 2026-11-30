@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/go-homepage-wallpaper-0.1.0.zip
+dist/go-homepage-wallpaper-0.2.0.zip
 └─ go-homepage-wallpaper/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private
@@ -108,14 +108,48 @@ dist/go-homepage-wallpaper-0.1.0.zip
 
 ## 已实现
 
-- `wallpaper/project.json`：Web 类型、私有可见性、用户属性、音频处理开关。
-- `wallpaper/wallpaper-bridge.js`：属性映射、媒体信息、音频可视化、暂停/FPS、快捷方式 Dock。
-- `wallpaper/wallpaper.css`：隐藏浏览器式外壳，保留主页卡片、时钟、搜索和壁纸叠层。
+- `wallpaper/project.json`：Web 类型、私有可见性、用户属性、音频处理开关；新增背景类型、背景文件/地址、不透明度、模糊和遮罩属性。
+- `wallpaper/wallpaper-bridge.js`：属性映射、媒体信息、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
+- `wallpaper/wallpaper.css`：保留可收缩侧栏和设置浮窗，隐藏标题栏/状态栏，提供壁纸态半透明面板、背景层和 Dock 偏移。
+- `static/index.html` / `static/js/app.js` / `static/css/style.css`：桌面壳升级——可收缩侧栏、多主页面、右上角 Q 弹设置窗、页面管理、图片/视频背景、透明度/模糊/遮罩、关于面板。
 - `wallpaper/companion/`：Go 本地服务 + PowerShell 枚举脚本，跨平台编译，Windows 运行。
 - `wallpaper/install/install.ps1`：复制项目到 Wallpaper Engine、启动 companion、调用 CLI 打开壁纸。
 - `scripts/build-wallpaper.mjs`：复制 `static/`、注入桥接脚本、编译 companion、打 ZIP。
 - `.github/workflows/build-wallpaper.yml`：在 `wallpaper` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
+
+## 0.2 桌面壳与主机数据
+
+### 多主页面
+
+- 配置从单一 `widgets` 迁移为 `pages: [{ id, name, icon, widgets }]`，`activePage` 记录当前页；`widgets` 仍是当前页的别名，旧组件编辑逻辑无需重写。
+- 侧栏只负责切页；`页面` 设置里可以改名、换图标、删除、新建。至少保留一个页面。
+- 新建页面为空时显示空态和“添加第一个组件”，不会出现空白死页。
+
+### 可收缩侧栏
+
+- `data-rail="collapsed|expanded"` 控制 232px ↔ 76px，宽度、内边距和文字透明度都有过渡；状态写入 `config.ui.sidebarCollapsed`。
+- 壁纸模式不再隐藏侧栏；标题栏和状态栏隐藏，侧栏变成半透明玻璃层。
+- 信息从侧栏底部移到“设置 → 关于”，侧栏只保留页面、设置和极简时钟。
+
+### 设置浮窗
+
+- 设置从左侧抽屉改为右上角浮动窗口，`transform-origin: top right`，打开时 `settings-window-pop` 有轻微过冲的 Q 弹动画；关闭是短促的缩放淡出。
+- Tab 为：页面 / 组件 / 插件 / 外观 / 背景 / 关于。组件、插件、外观仍复用原设置表单，不改变现有数据结构。
+- `data-motion="off"` 或 `subtle` 会关闭/弱化弹窗动画，和原有动效设置一致。
+
+### 背景
+
+- 支持 `theme`（主题渐变）、`image`（静态图片）、`video`（循环视频）、`none`（纯色）。
+- 背景地址支持 HTTPS、`file:///`，Wallpaper Engine 下由用户属性 `backgroundfile`（file 类型）或 `backgroundurl` 提供；Windows 路径会规范化为 `file:///C:/...`。
+- `backgroundopacity`（0–1）、`backgroundblur`（0–40px）、`backgrounddim`（0–0.8）是独立背景层参数，不影响卡片透明度。
+- 视频使用 `<video muted loop playsinline>`，壁纸暂停时通过 `gh-wallpaper-pause` 暂停/恢复；普通浏览器预览不会收到 Wallpaper 属性，使用设置里的默认值。
+
+### 主机数据
+
+- 壁纸模式只读 Wallpaper API：`applyGeneralProperties` 的 FPS、媒体监听器、128 频段音频、用户属性；运行状态组件显示“数据源：Wallpaper API”，不再走 Go 后端或主机 CPU/磁盘接口。
+- 普通浏览器仍显示页面级 JS 堆、DOM 节点、存储和 FPS 估算；两种来源在“关于”里明确区分。
+- 这不是系统总占用：Web API 不暴露 CPU、内存、磁盘、进程，Wallpaper Engine 也不提供这类接口。
 
 ## 还需要在 Windows 上验证
 
@@ -132,9 +166,9 @@ dist/go-homepage-wallpaper-0.1.0.zip
 
 ## 下一步优先级
 
-1. **Windows 真机回归**：导入、媒体、音频、快捷方式、暂停/恢复。
+1. **Windows 真机回归**：导入、媒体、音频、背景图片/视频、暂停/恢复。
 2. **companion 产品化**：托盘图标、开机启动、图标缓存、扫描进度、端口冲突处理。
-3. **Wallpaper 属性面板**：把主题/卡片透明度/快捷方式地址/Token 做成更清晰的说明和默认值。
+3. **背景与属性面板继续打磨**：给 `backgroundfile` 增加更明确的文件类型提示，补视频解码失败的降级；当前已有背景类型、文件/地址、透明度、模糊和遮罩属性。
 4. **离线资源**：把插件商店和常用接口 fixture 打包进项目，减少断网空白。
 5. **性能**：音频 canvas 降采样、媒体封面缓存、低帧率模式；不要在有 4K 多屏时每帧重绘全屏。
 6. **可选**：如果确实需要“单文件导入”，研究 **Scene** 版（`.pkg`）而不是 Web；SceneScript 没有 HTML，需要另做一套场景 UI，不能直接复用当前主页。
