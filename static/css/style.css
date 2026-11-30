@@ -2931,3 +2931,25 @@ body.editing .player-dock { left: 224px; }
 .library-info em { color: var(--color-foreground-subtle); font-size: 9px; font-style: normal; }
 [data-motion="off"] .library-card { transition: none; }
 .library-note { line-height: 1.35; }
+
+/* 待机时只保留背景层，单击任意位置恢复 */
+.app,
+.toast-wrap,
+.we-status,
+.we-dock,
+.we-nowplaying,
+.we-audio {
+  transition: opacity .7s cubic-bezier(.4, 0, .2, 1);
+}
+body.idle-hidden {
+  cursor: none;
+}
+body.idle-hidden .app,
+body.idle-hidden .toast-wrap,
+body.idle-hidden .we-status,
+body.idle-hidden .we-dock,
+body.idle-hidden .we-nowplaying,
+body.idle-hidden .we-audio {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

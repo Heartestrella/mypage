@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/go-homepage-wallpaper-0.3.0.zip
+dist/go-homepage-wallpaper-0.3.1.zip
 └─ go-homepage-wallpaper/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private
@@ -147,6 +147,14 @@ dist/go-homepage-wallpaper-0.3.0.zip
 - 视频使用 `<video muted loop playsinline>`，壁纸暂停时通过 `gh-wallpaper-pause` 暂停/恢复；普通浏览器预览不会收到 Wallpaper 属性，使用设置里的默认值。
 - Web 壁纸的视频背景受 CEF 限制，只保证 WebM / OGV / OGG；MP4 等格式在设置和壁纸库中都会提示或回退到封面图。
 
+### 待机隐藏
+
+- 设置 → 外观 →「待机隐藏」可开启/关闭，并设置等待时间（默认 60 秒，范围 5–3600 秒）。
+- 在这段时间内没有指针、触摸、键盘、滚轮操作时，桌面壳（侧栏、卡片、Dock、状态条、媒体卡和音频可视化）会在 0.7 秒内淡出，只保留背景图片/视频和背景暗色遮罩。
+- 隐藏后**单击任意位置**恢复；键盘操作也会恢复。打开设置浮窗或弹窗时暂停计时，避免调设置时突然消失。
+- 纯前端实现，配置存 `localStorage`，不依赖 companion；视频背景在隐藏期间继续播放，音频/媒体状态不受影响。
+- Wallpaper Engine 的桌面图标仍在壁纸之上；需要点击恢复时，按之前的说明隐藏桌面图标或设置热键。
+
 ### 壁纸库快速选择
 
 - Web Wallpaper API 没有枚举已安装壁纸的入口，不能直接“列出壁纸库”。当前实现由 companion 在 Windows 本机读取：
@@ -181,6 +189,7 @@ dist/go-homepage-wallpaper-0.3.0.zip
 - [ ] companion 在真实 Steam / Wallpaper Engine 路径下能发现 myprojects / Workshop 项目，`project.json` 的 preview/file 字段与当前版本一致；
 - [ ] 壁纸库封面能跨 `file://` CORS 加载，WebM / OGV 视频能播放，MP4 正确回退封面；
 - [ ] 壁纸属性手动改过 `cardopacity` 后，设置页“全局组件不透明度”与属性优先级符合预期；
+- [ ] 待机隐藏的计时、单击恢复、设置窗打开时不触发，在 Wallpaper Engine 桌面层级下正常；
 - [ ] 多显示器、超宽屏、21:9、4K 缩放；
 - [ ] Wallpaper Engine 暂停/恢复时媒体和音频循环是否冻结；
 - [ ] 断网时主页插件是否优雅降级（当前静态版有部分 fixture，不是全部）。

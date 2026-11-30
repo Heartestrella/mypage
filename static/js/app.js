@@ -123,6 +123,10 @@
     bgVideoUrl: '',
     hostRefreshTimer: 0,
     library: null,
+    idleTimer: 0,
+    idleHidden: false,
+    idleActivityAt: 0,
+    idleBound: false,
   };
 
   // =========================================================
@@ -432,6 +436,8 @@
     skin: 'zcode',
     columns: 4,
     componentOpacity: 1,
+    idleFade: true,
+    idleSeconds: 60,
     background: {
       mode: 'theme',
       url: '',
@@ -574,6 +580,8 @@
     out.background.libraryTitle = typeof out.background.libraryTitle === 'string' ? out.background.libraryTitle : '';
     out.background.libraryUrl = typeof out.background.libraryUrl === 'string' ? out.background.libraryUrl : DEFAULT_CONFIG.background.libraryUrl;
     out.componentOpacity = clamp(Number.isFinite(Number(out.componentOpacity)) ? Number(out.componentOpacity) : 1, 0.2, 1);
+    out.idleFade = out.idleFade !== false && out.idleFade !== 'false';
+    out.idleSeconds = clamp(Number.isFinite(Number(out.idleSeconds)) ? Number(out.idleSeconds) : 60, 5, 3600);
     out.background.opacity = clamp(Number.isFinite(Number(out.background.opacity)) ? Number(out.background.opacity) : 0.72, 0, 1);
     out.background.blur = clamp(Number.isFinite(Number(out.background.blur)) ? Number(out.background.blur) : 0, 0, 40);
     out.background.dim = clamp(Number.isFinite(Number(out.background.dim)) ? Number(out.background.dim) : 0.28, 0, 0.8);
@@ -1106,19 +1114,105 @@
   }
 
   // =========================================================
+  // 待机隐藏：无操作 N 秒后只留背景，单击恢复
+  // =========================================================
+  function idleEnabled() {
+    return Boolean(state.config && state.config.idleFade !== false);
+  }
+
+  function idleSeconds() {
+    return clamp(Number(state.config?.idleSeconds) || 60, 5, 3600);
+  }
+
+  function idleSuspended() {
+    const modal = $('#modal');
+    return Boolean(state.editing || (modal && !modal.hidden));
+  }
+
+  function clearIdleTimer() {
+    if (state.idleTimer) {
+      clearTimeout(state.idleTimer);
+      state.idleTimer = 0;
+    }
+  }
+
+  function revealIdle() {
+    if (!state.idleHidden) return;
+    state.idleHidden = false;
+    document.body.classList.remove('idle-hidden');
+  }
+
+  function hideIdle() {
+    state.idleTimer = 0;
+    if (!idleEnabled() || idleSuspended() || document.hidden) {
+      resetIdleTimer();
+      return;
+    }
+    state.idleHidden = true;
+    document.body.classList.add('idle-hidden');
+  }
+
+  function resetIdleTimer() {
+    clearIdleTimer();
+    if (!idleEnabled() || idleSuspended()) {
+      revealIdle();
+      return;
+    }
+    if (state.idleHidden) return;
+    state.idleTimer = window.setTimeout(hideIdle, idleSeconds() * 1000);
+  }
+
+  function noteIdleActivity(event) {
+    if (state.idleHidden) {
+      if (event?.type === 'pointerdown' || event?.type === 'touchstart' || event?.type === 'keydown') {
+        revealIdle();
+        resetIdleTimer();
+      }
+      return;
+    }
+    const now = Date.now();
+    if (event?.type === 'pointermove' && now - state.idleActivityAt < 180) return;
+    state.idleActivityAt = now;
+    resetIdleTimer();
+  }
+
+  function startIdleFade() {
+    if (state.idleBound) return;
+    state.idleBound = true;
+    ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((name) => {
+      window.addEventListener(name, noteIdleActivity, { passive: true, capture: true });
+    });
+    resetIdleTimer();
+  }
+
+  function syncIdleControls() {
+    const enabled = idleEnabled();
+    const fade = $('#cfgIdleFade');
+    if (fade) fade.checked = enabled;
+    const seconds = $('#cfgIdleSeconds');
+    if (seconds) {
+      seconds.value = String(idleSeconds());
+      seconds.disabled = !enabled;
+    }
+    const value = $('#idleSecondsVal');
+    if (value) value.textContent = `${idleSeconds()} 秒`;
+  }
+
+  // =========================================================
   // 启动
   // =========================================================
   async function boot() {
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.11-static';
+      state.version = '0.12-static';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       applyConfig();
       renderAll();
       startClock();
       bindGlobal();
+      startIdleFade();
       updateGridCols();
       if (location.hash === '#edit') openEditor();
       if (location.hash === '#style') {
@@ -1140,7 +1234,12 @@
   }
 
   function onVisibility() {
-    if (document.hidden) return;
+    if (document.hidden) {
+      clearIdleTimer();
+      return;
+    }
+    revealIdle();
+    resetIdleTimer();
     (state.config?.widgets || []).forEach((w) => loadWidget(w));
   }
 
@@ -3580,6 +3679,8 @@
 
   function openEditor() {
     state.editing = true;
+    revealIdle();
+    resetIdleTimer();
     document.body.classList.add('editing');
     const ed = $('#editor');
     ed.classList.add('open');
@@ -3603,6 +3704,7 @@
     $('#editBtn').classList.remove('active');
     setNavActive('overview');
     updateGridCols();
+    resetIdleTimer();
   }
 
   function syncEditorFields() {
@@ -3625,6 +3727,7 @@
     $('#colsVal').textContent = c.columns || 4;
     const railCheck = $('#cfgRailCollapsed');
     if (railCheck) railCheck.checked = Boolean(c.ui?.sidebarCollapsed);
+    syncIdleControls();
     const effectiveOpacity = componentOpacityValue();
     const uiOpacity = $('#cfgUiOpacity');
     if (uiOpacity) uiOpacity.value = String(effectiveOpacity);
@@ -3916,6 +4019,8 @@
   function showModal() {
     const m = $('#modal');
     m.hidden = false;
+    revealIdle();
+    resetIdleTimer();
   }
 
   // ---------- 网易云扫码登录（需要自建 NeteaseCloudMusicApi） ----------
@@ -4077,6 +4182,7 @@
     const cancel = $('#modalCancel');
     if (cancel) cancel.textContent = '取消';
     state.modal = null;
+    resetIdleTimer();
   }
 
   function openAddModal() {
@@ -4277,6 +4383,7 @@
     try {
       persistConfig();
       applyConfig();
+      resetIdleTimer();
       if (!opts.silent) toast('设置已保存到浏览器');
     } catch (err) {
       toast(`保存失败：${err.message}`, 'err');
@@ -4489,6 +4596,12 @@
 
     window.addEventListener('gh-wallpaper-host', onWallpaperHostEvent);
     window.addEventListener('gh-wallpaper-pause', (e) => {
+      if (e.detail?.paused) {
+        clearIdleTimer();
+      } else {
+        revealIdle();
+        resetIdleTimer();
+      }
       const video = $('#pageBgVideo');
       if (!video) return;
       if (e.detail?.paused) video.pause();
@@ -4527,6 +4640,25 @@
       applyMotion();
       persistSoon();
     });
+    const idleFade = $('#cfgIdleFade');
+    if (idleFade) {
+      idleFade.addEventListener('change', (e) => {
+        state.config.idleFade = e.target.checked;
+        syncIdleControls();
+        resetIdleTimer();
+        persistSoon();
+      });
+    }
+    const idleSecondsInput = $('#cfgIdleSeconds');
+    if (idleSecondsInput) {
+      idleSecondsInput.addEventListener('input', (e) => {
+        state.config.idleSeconds = clamp(Number(e.target.value) || 60, 5, 3600);
+        const val = $('#idleSecondsVal');
+        if (val) val.textContent = `${state.config.idleSeconds} 秒`;
+        resetIdleTimer();
+      });
+      idleSecondsInput.addEventListener('change', persistSoon);
+    }
     $('#cfgFont').addEventListener('change', (e) => {
       state.config.font = e.target.value;
       $('#fontCustomField').hidden = e.target.value !== 'custom';
