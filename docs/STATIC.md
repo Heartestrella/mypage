@@ -18,8 +18,8 @@
 - **JS 插件**：同源 ES module，默认在 Web Worker 中执行，支持键值、图表、表格、列表、文本、播放器、HTML 视图；设置项由插件自己声明。
 - 网易云歌单播放器：在「设置 → 插件」添加后填歌单 ID 即可，免登录走 Meting 公共接口（需对方允许 CORS）；接自建 NeteaseCloudMusicApi 后可扫码登录，自动填入 Cookie 并绑定「我喜欢的音乐」。
 - 主内容底部有全局播放条，支持上一首 / 播放 / 下一首 / 进度 / 歌词面板；歌词用 MIT 许可的 Lyrica 滚动高亮。
-- GitHub 仓库 / 用户、汇率、加密货币、Hacker News、npm 包、RSS 订阅、农历 / 节气 / 倒计时等内置插件，多数零配置或一个参数。
-- 插件商店：设置里的目录默认读 `plugins/store.json`，换地址就能接远程清单，见 [PLUGIN-STORE.md](PLUGIN-STORE.md)。
+- 官方插件列表收录 GitHub、农历、网易云、npm、汇率、加密货币、Hacker News、RSS、世界时钟、快捷链接、公网 IP、每日一言、GitHub 趋势、番茄钟、公共假期、随机密码、JSON 格式化等 21 个条目，多数零配置或一个参数。
+- 插件商店：设置里读取 GitHub Pages 的官方 `plugins/store.json`，显示版本 / 安装 / 更新 / 移除状态，见 [PLUGIN-STORE.md](PLUGIN-STORE.md) 和 [PLUGIN-SPEC.md](PLUGIN-SPEC.md)。
 - API 失败兜底：接口不可用时读取本地 `fixtures/*.json`，标记为“本地示例”。
 - 主题、皮肤、字体、字号、列数、自定义 CSS，全部保存在 `localStorage`。
 - 配置 JSON 导入 / 导出，换浏览器可以带走。
@@ -44,7 +44,7 @@ export default {
 };
 ```
 
-在「设置 → 插件」可以直接添加内置示例；也可以在「组件 → JS 插件」里填相对地址，或把完整 ES module 代码粘进「脚本内容」。默认用 `static/js/plugin-worker.js` 执行，超时或 Worker 不可用时退回主线程。
+在「设置 → 插件」可以从官方列表安装；也可以在「组件 → JS 插件」里填相对地址，或把完整 ES module 代码粘进「脚本内容」。默认用 `static/js/plugin-worker.js` 执行，超时或 Worker 不可用时退回主线程。
 
 可用 `ctx.fetchJson()`、`ctx.storageEstimate()`、`ctx.pickPath()`、`ctx.fmtBytes()`、`ctx.sleep()`。完整返回格式和边界见 [plugins/README.md](../static/plugins/README.md)。
 
