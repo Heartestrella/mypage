@@ -39,7 +39,7 @@ widgets:
 
 桌面端（列数 ≥ 2、非触屏）每个组件都是一扇窗口：拖标题栏移动，拖上下左右和四角缩放，按 76px 行高和当前列宽吸附，窗口之间不允许重叠，落点被占用时预览框会变红并回弹。移动或缩放结束后，`x` `y` `w` `h` 写回 `config.yaml`；首次加载没有这些字段时按 `size` 自动排布并补全。
 
-`size` 仍然保留，作为窄屏和首次排布的宽度提示：`small` 1 列 2 行、`medium` 1 列 3 行、`large` 2 列 3 行、`full` 整行 3 行。窗口最小 1 列 × 2 行；内容超出时卡片内部滚动。设置面板打开时会为主区让出 360px，但列数尽量保持不变，因此所有窗口仍然可见、可拖动和缩放；屏幕窄于 760px 或触屏设备才回退成普通流式布局。卡片右键菜单提供编辑、刷新、重置窗口、删除和添加组件。
+`size` 仍然保留，作为窄屏和首次排布的宽度提示：`small` 1 列 2 行、`medium` 1 列 3 行、`large` 2 列 3 行、`full` 整行 3 行。窗口最小 1 列 × 2 行；内容超出时卡片内部滚动。设置面板在桌面端从左侧滑入，打开时为主区让出 360px，但列数尽量保持不变，因此所有窗口仍然可见、可拖动和缩放；主题 / 列数 / 版本在左下角；屏幕窄于 760px 或触屏设备才回退成普通流式布局；设置面板左置只在 ≥961px 生效，更窄时仍从右侧滑出。卡片右键菜单提供编辑、刷新、重置窗口、删除和添加组件。
 
 ## 组件与参数
 
@@ -54,7 +54,7 @@ widgets:
 | `custom` | 任意 JSON 接口 + GJSON 取值 | `url` `method` `headers` `body` `fields` `refresh` |
 | `chart` | 任意 JSON 接口 → 多序列面积 / 折线 / 柱状图 | `url` `method` `headers` `body` `series`:[{name,path,color}] `labelsPath` `kind` `unit` `max` `refresh` |
 | `bookmarks` | 分组导航（纯前端渲染） | `links`:[{group,title,url,icon}] `columns` |
-| `plugin-music` | 网易云歌单播放器（自带插件） | `playlist` `adapter`(meting/ncm) `api` `cookie` `level` `limit` `list` `refresh` |
+| `plugin-music` | 网易云歌单播放器（自带插件） | `playlist` `adapter`(meting/ncm) `api` `cookie` `autoBind` `level` `limit` `list` `refresh` |
 | `plugin-github` | GitHub 仓库卡片 | `repo`(owner/repo) `token` `release` `refresh` |
 | `plugin-lunar` | 节气 + 倒计时 | `countdowns`:[{name,date}] `refresh` |
 | `plugin-qbittorrent` | 下载器状态，可暂停 / 继续 | `url` `username` `password` `limit` `showPaused` `refresh` |
@@ -88,7 +88,8 @@ widgets:
       playlist: "https://music.163.com/#/playlist?id=24381616"
       adapter: meting            # meting：公共接口免登录；ncm：自建 NeteaseCloudMusicApi
       api: "https://api.injahow.cn/meting/"
-      cookie: ""                 # ncm 模式填 MUSIC_U=...
+      cookie: ""                 # ncm 模式填 MUSIC_U=...，也可扫码自动填
+      autoBind: true             # Cookie 存在且歌单为空时自动绑定「我喜欢的音乐」
       level: standard            # standard / higher / exhigh
       limit: 50
       list: true
@@ -98,6 +99,8 @@ widgets:
 插件类组件的通用字段和视图协议见 [PLUGINS.md](PLUGINS.md)。
 
 播放、切歌、进度条都在前端完成，刷新卡片不会打断正在播的曲目；没有封面的曲目显示音符占位。VIP / 版权曲目接口不给 `url`，会被过滤掉并在卡片底部提示。
+
+配好音乐后，主内容底部会出现全局播放条（桌面端从左侧栏右侧开始，移动端贴底）。点「词」展开歌词面板，使用 Lyrica 做行级同步、滚动和点击跳转；纯音乐显示「纯音乐，请欣赏」。歌词优先取 Meting 返回的 LRC 地址，NCM 模式取 `/lyric`，当前抓取前 12 首。扫码、自建 API 和字段细节见 [MUSIC.md](MUSIC.md)。
 
 ### 界面动效
 

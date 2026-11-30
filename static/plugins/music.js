@@ -40,7 +40,14 @@ const SETTINGS = [
     label: '网易云 Cookie',
     type: 'text',
     placeholder: 'MUSIC_U=...',
-    hint: '仅 ncm 模式；浏览器直连要求接口开了 CORS',
+    hint: '仅 ncm 模式；可扫码自动填，浏览器直连要求接口开了 CORS',
+  },
+  {
+    key: 'autoBind',
+    label: '自动绑定歌单',
+    type: 'switch',
+    default: true,
+    hint: '填了 Cookie 且歌单留空时，自动读取「我喜欢的音乐」',
   },
   {
     key: 'level',
@@ -57,7 +64,11 @@ const SETTINGS = [
   { key: 'list', label: '显示歌单列表', type: 'switch', default: true },
 ];
 
-const SETTINGS_HTML = '<p class="css-hint">只填歌单 ID 也能用；私密歌单需要自建 NeteaseCloudMusicApi 并在上面填 cookie。</p>';
+const SETTINGS_HTML = `<div class="ncm-login">
+  <p class="css-hint">只填歌单 ID 也能用。要读账号歌单，把接口地址换成自建 NeteaseCloudMusicApi，然后扫码登录：自动写入 Cookie，并绑定「我喜欢的音乐」。</p>
+  <button type="button" class="btn tiny" data-ncm-login>扫码登录网易云</button>
+  <div class="ncm-box" data-ncm-box></div>
+</div>`;
 
 function playlistId(raw) {
   const text = String(raw || '').trim();
@@ -78,6 +89,7 @@ async function fromMeting(ctx, api, id) {
       artist: it.artist || it.author || '',
       url: it.url || '',
       cover: it.pic || it.cover || '',
+      lrc: it.lrc || '',
     }));
 }
 
@@ -93,16 +105,41 @@ async function fromNcm(ctx, api, id, cookie, level, limit) {
     { timeout: 15000 },
   );
   const byId = new Map(((urls && urls.data) || []).map((row) => [String(row.id), row.url || '']));
-  return songs.slice(0, limit).map((s) => {
+  const picked = songs.slice(0, limit);
+  const lyricMap = new Map();
+  await Promise.all(picked.slice(0, 12).map(async (s) => {
+    if (!s.id) return;
+    try {
+      const lyr = await ctx.fetchJson(`${base}/lyric?id=${encodeURIComponent(s.id)}${ck}`, { timeout: 8000 });
+      const text = lyr && lyr.lrc && lyr.lrc.lyric;
+      if (text) lyricMap.set(String(s.id), text);
+    } catch (_) { /* 歌词失败不影响播放 */ }
+  }));
+  return picked.map((s) => {
     const album = s.al || s.album || {};
     const artists = s.ar || s.artists || [];
     return {
+      id: s.id,
       name: s.name || '',
       artist: artists.map((a) => a && a.name).filter(Boolean).join(' / '),
       url: byId.get(String(s.id)) || '',
       cover: album.picUrl || '',
+      lrc: lyricMap.get(String(s.id)) || '',
     };
   });
+}
+
+async function resolvePlaylist(ctx, base, cookie) {
+  if (!cookie) return { id: '', name: '' };
+  const ck = `cookie=${encodeURIComponent(cookie)}`;
+  const acc = await ctx.fetchJson(`${base}/user/account?${ck}`, { timeout: 12000 });
+  const uid = (acc && ((acc.profile && acc.profile.userId) || (acc.account && acc.account.id))) || '';
+  if (!uid) return { id: '', name: '' };
+  const data = await ctx.fetchJson(`${base}/user/playlist?uid=${encodeURIComponent(uid)}&limit=1000&${ck}`, { timeout: 15000 });
+  const list = (data && data.playlist) || [];
+  if (!list.length) return { id: '', name: '' };
+  const liked = list.find((p) => Number(p.specialType) === 5) || list[0];
+  return { id: String(liked.id || ''), name: liked.name || '' };
 }
 
 export default {
@@ -113,18 +150,26 @@ export default {
 
   async run(ctx) {
     const opt = ctx.options || {};
-    const id = playlistId(opt.playlist);
-    if (!id) {
-      return { view: 'audio', tracks: [], hint: '在组件设置里填歌单链接或 ID' };
-    }
     const adapter = String(opt.adapter || 'meting').toLowerCase();
     const api = String(opt.api || '').trim() || DEFAULT_API;
     const limit = Math.max(1, Math.min(200, Number(opt.limit) || 50));
+    const cookie = String(opt.cookie || '').trim();
+    let id = playlistId(opt.playlist);
+    let boundName = '';
+    if (!id && adapter === 'ncm' && cookie && opt.autoBind !== false) {
+      try {
+        const bound = await resolvePlaylist(ctx, api, cookie);
+        if (bound.id) { id = bound.id; boundName = bound.name; }
+      } catch (_) { /* 自动绑定失败时继续给出提示 */ }
+    }
+    if (!id) {
+      return { view: 'audio', tracks: [], hint: adapter === 'ncm' && cookie ? 'Cookie 已填，但没有读到歌单，请检查接口或手动填歌单 ID' : '在组件设置里填歌单链接或 ID' };
+    }
 
     let tracks = [];
     try {
       tracks = adapter === 'ncm'
-        ? await fromNcm(ctx, api, id, String(opt.cookie || '').trim(), opt.level, limit)
+        ? await fromNcm(ctx, api, id, cookie, opt.level, limit)
         : await fromMeting(ctx, api, id);
     } catch (err) {
       return { view: 'audio', tracks: [], hint: `抓取歌单失败：${err.message || err}` };
@@ -132,8 +177,8 @@ export default {
 
     const playable = tracks.filter((t) => t.url);
     const skipped = tracks.length - playable.length;
-    let hint = '';
-    if (skipped && playable.length) hint = `${skipped} 首没有播放地址（VIP/版权限制）`;
+    let hint = boundName ? `已自动绑定「${boundName}」` : '';
+    if (skipped && playable.length) hint = `${hint ? `${hint} · ` : ''}${skipped} 首没有播放地址（VIP/版权限制）`;
     if (!playable.length) hint = hint || '接口没返回播放地址，可能是版权限制或需要 cookie';
 
     return {

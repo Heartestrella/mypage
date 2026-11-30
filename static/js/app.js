@@ -850,7 +850,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.6-static';
+      state.version = '0.7-static';
       applySavedCss();
       applyConfig();
       renderAll();
@@ -987,12 +987,12 @@
 
   function updateGridCols() {
     const width = window.innerWidth;
-    // 侧栏 208px（窄屏折叠成横条）；设置面板打开时让出 360px，但尽量保持列数不变
-    const rail = width > 960 ? 208 : 0;
+    // 侧栏 208px；设置面板打开时占据左侧 360px 并替换侧栏
+    const rail = width > 960 ? (state.editing ? 0 : 208) : 0;
     const editor = state.editing && width > 960 ? 360 : 0;
     const pad = width > 1200 ? 40 : width > 960 ? 32 : 24;
     const avail = width - rail - editor - pad;
-    const fullAvail = width - rail - pad;
+    const fullAvail = width - (width > 960 ? 208 : 0) - pad;
     const maxByWidth = fullAvail < 520 ? 1 : fullAvail < 900 ? 2 : fullAvail < 1180 ? 3 : fullAvail < 1500 ? 4 : fullAvail < 1800 ? 5 : 8;
     const fit = Math.max(1, Math.floor((avail + 12) / (172 + 12)));
     const max = Math.min(maxByWidth, fit);
@@ -2255,6 +2255,11 @@
   // 播放器（插件 view: audio）
   // =========================================================
   const players = new Map(); // cardId -> { tracks, index, audio, el, bound }
+  let dockEl = null;
+  let dockKey = '';
+  let lyricInst = null;
+  let lyricSeq = 0;
+  let ncmPoll = null;
 
   function fmtClock(sec) {
     const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -2273,7 +2278,8 @@
         ${tracks.map((t, i) => `
           <li class="pl-track${i === 0 ? ' active' : ''}" data-pl-track="${i}" role="button" tabindex="0"
               data-url="${esc(t.url)}" data-name="${esc(t.name || '')}"
-              data-artist="${esc(t.artist || '')}" data-cover="${esc(t.cover || '')}">
+              data-artist="${esc(t.artist || '')}" data-cover="${esc(t.cover || '')}"
+              data-lrc="${esc(t.lrc || '')}">
             <span class="pl-idx">${i + 1}</span>
             <span class="pl-name-cell">${esc(t.name || '未知曲目')}</span>
             <span class="pl-artist-cell">${esc(t.artist || '')}</span>
@@ -2300,8 +2306,232 @@
           <div class="pl-bar" data-pl-seek><i data-pl-fill></i></div>
           <div class="pl-times"><span data-pl-cur>00:00</span><span data-pl-dur>00:00</span></div>
           ${list}
+          ${d.hint ? `<div class="pl-hint">${esc(d.hint)}</div>` : ''}
         </div>
       </div>`;
+  }
+
+  // ---------- 底部播放条 / 歌词 ----------
+  function ensureDock() {
+    if (dockEl) return dockEl;
+    const el = document.createElement('div');
+    el.id = 'playerDock';
+    el.className = 'player-dock';
+    el.hidden = true;
+    el.innerHTML = `
+      <section class="pd-lyrics" data-pd-lyrics hidden>
+        <div class="pd-lyrics-bg" data-pd-bg></div>
+        <div class="pd-lyrics-top">
+          <div class="pd-lyrics-now">
+            <img data-pd-lyrics-cover alt="" referrerpolicy="no-referrer">
+            <div><strong data-pd-lyrics-title>—</strong><span data-pd-lyrics-artist></span></div>
+          </div>
+          <button type="button" class="pd-close" data-pd-lyrics-close title="收起歌词" aria-label="收起歌词">✕</button>
+        </div>
+        <div class="pd-lyrics-scroll" data-pd-lyrics-box></div>
+        <div class="pd-lyrics-empty" data-pd-lyrics-empty hidden>暂无歌词</div>
+      </section>
+      <div class="pd-bar">
+        <button type="button" class="pd-art" data-pd-art title="展开歌词" aria-label="展开歌词">
+          <span class="pd-art-fallback" data-pd-fallback>♫</span>
+          <img data-pd-cover alt="" loading="lazy" referrerpolicy="no-referrer">
+        </button>
+        <div class="pd-meta">
+          <div class="pd-title" data-pd-title>—</div>
+          <div class="pd-artist" data-pd-artist></div>
+        </div>
+        <div class="pd-mid">
+          <div class="pd-controls">
+            <button type="button" class="pd-ico" data-pd-prev title="上一首" aria-label="上一首">⏮</button>
+            <button type="button" class="pd-play" data-pd-toggle title="播放" aria-label="播放">▶</button>
+            <button type="button" class="pd-ico" data-pd-next title="下一首" aria-label="下一首">⏭</button>
+          </div>
+          <div class="pd-line">
+            <span data-pd-cur>00:00</span>
+            <div class="pd-seek" data-pd-seek><i data-pd-fill></i></div>
+            <span data-pd-dur>--:--</span>
+          </div>
+        </div>
+        <div class="pd-tools">
+          <button type="button" class="pd-text" data-pd-lyrics-toggle>词</button>
+          <button type="button" class="pd-close" data-pd-close title="收起播放条" aria-label="收起播放条">✕</button>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    dockEl = el;
+    bindDockUi();
+    return el;
+  }
+
+  function activateDock(st) {
+    if (!st || !st.key) return;
+    ensureDock();
+    if (dockKey && dockKey !== st.key) {
+      const old = dockEl._st;
+      const oldCard = old && old.el && old.el.closest('.card');
+      if (oldCard) oldCard.classList.remove('music-dock-source');
+    }
+    dockKey = st.key;
+    dockEl._st = st;
+    dockEl.hidden = false;
+    document.body.classList.add('has-dock');
+    const card = st.el && st.el.closest('.card');
+    if (card) card.classList.add('music-dock-source');
+    syncDock(st);
+  }
+
+  function registerDock(st) {
+    ensureDock();
+    if (!dockKey || dockKey === st.key) activateDock(st);
+  }
+
+  function dropDock(st) {
+    if (!dockEl || (st && dockEl._st !== st)) return;
+    const oldCard = st && st.el && st.el.closest('.card');
+    if (oldCard) oldCard.classList.remove('music-dock-source');
+    dockEl.hidden = true;
+    dockEl._st = null;
+    dockKey = '';
+    document.body.classList.remove('has-dock');
+    toggleDockLyrics(false);
+  }
+
+  function bindDockUi() {
+    if (!dockEl || dockEl.dataset.bound) return;
+    dockEl.dataset.bound = '1';
+    const st = () => dockEl && dockEl._st;
+    const q = (sel) => dockEl && dockEl.querySelector(sel);
+    q('[data-pd-toggle]').onclick = () => { const s = st(); if (s) togglePlayer(s); };
+    q('[data-pd-prev]').onclick = () => { const s = st(); if (s) loadTrack(s, s.index - 1, true); };
+    q('[data-pd-next]').onclick = () => { const s = st(); if (s) loadTrack(s, s.index + 1, true); };
+    q('[data-pd-art]').onclick = () => toggleDockLyrics();
+    q('[data-pd-lyrics-toggle]').onclick = () => toggleDockLyrics();
+    q('[data-pd-lyrics-close]').onclick = () => toggleDockLyrics(false);
+    q('[data-pd-close]').onclick = () => dropDock(st());
+    const seek = q('[data-pd-seek]');
+    if (seek) {
+      seek.onclick = (e) => {
+        const s = st();
+        if (!s) return;
+        const r = seek.getBoundingClientRect();
+        if (!r.width || !s.audio.duration) return;
+        s.audio.currentTime = clamp((e.clientX - r.left) / r.width, 0, 1) * s.audio.duration;
+        syncProgress(s);
+      };
+    }
+  }
+
+  function syncDock(st) {
+    if (!dockEl || dockEl._st !== st || dockEl.hidden) return;
+    const t = st.tracks[st.index] || st.tracks[0] || {};
+    const cover = dockEl.querySelector('[data-pd-cover]');
+    const fallback = dockEl.querySelector('[data-pd-fallback]');
+    if (cover) {
+      if (t.cover) { cover.src = t.cover; cover.style.display = 'block'; }
+      else { cover.removeAttribute('src'); cover.style.display = 'none'; }
+    }
+    if (fallback) fallback.style.display = t.cover ? 'none' : 'grid';
+    const title = dockEl.querySelector('[data-pd-title]');
+    const artist = dockEl.querySelector('[data-pd-artist]');
+    const btn = dockEl.querySelector('[data-pd-toggle]');
+    if (title) title.textContent = t.name || '未知曲目';
+    if (artist) artist.textContent = t.artist || '';
+    if (btn) {
+      const playing = !st.audio.paused;
+      btn.textContent = playing ? '⏸' : '▶';
+      btn.title = playing ? '暂停' : '播放';
+    }
+    const bg = dockEl.querySelector('[data-pd-bg]');
+    if (bg) bg.style.backgroundImage = t.cover ? `url(${JSON.stringify(t.cover)})` : '';
+    const lcover = dockEl.querySelector('[data-pd-lyrics-cover]');
+    if (lcover) {
+      if (t.cover) { lcover.src = t.cover; lcover.style.display = 'block'; }
+      else { lcover.removeAttribute('src'); lcover.style.display = 'none'; }
+    }
+    const ltitle = dockEl.querySelector('[data-pd-lyrics-title]');
+    const lartist = dockEl.querySelector('[data-pd-lyrics-artist]');
+    if (ltitle) ltitle.textContent = t.name || '未知曲目';
+    if (lartist) lartist.textContent = t.artist || '';
+    const lbtn = dockEl.querySelector('[data-pd-lyrics-toggle]');
+    const lyrics = dockEl.querySelector('[data-pd-lyrics]');
+    if (lbtn && lyrics) lbtn.classList.toggle('active', !lyrics.hidden);
+    syncDockProgress(st);
+  }
+
+  function syncDockProgress(st) {
+    if (!dockEl || dockEl._st !== st || dockEl.hidden) return;
+    const dur = Number(st.audio.duration) || 0;
+    const cur = Number(st.audio.currentTime) || 0;
+    const fill = dockEl.querySelector('[data-pd-fill]');
+    const curEl = dockEl.querySelector('[data-pd-cur]');
+    const durEl = dockEl.querySelector('[data-pd-dur]');
+    if (fill) fill.style.width = `${dur ? Math.min(100, (cur / dur) * 100) : 0}%`;
+    if (curEl) curEl.textContent = fmtClock(cur);
+    if (durEl) durEl.textContent = dur ? fmtClock(dur) : '--:--';
+  }
+
+  function toggleDockLyrics(force) {
+    if (!dockEl) return;
+    const box = dockEl.querySelector('[data-pd-lyrics]');
+    if (!box) return;
+    const open = force === undefined ? box.hidden : !!force;
+    box.hidden = !open;
+    const btn = dockEl.querySelector('[data-pd-lyrics-toggle]');
+    if (btn) btn.classList.toggle('active', open);
+    if (open) renderDockLyrics(dockEl._st);
+    else if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } lyricInst = null; }
+  }
+
+  async function renderDockLyrics(st) {
+    if (!dockEl || !st || dockEl._st !== st) return;
+    const oldBox = dockEl.querySelector('[data-pd-lyrics-box]');
+    if (!oldBox) return;
+    // 每次换一个干净的容器，避免上一首 Lyrica 实例继续写入
+    const box = oldBox.cloneNode(false);
+    oldBox.replaceWith(box);
+    lyricInst = null;
+    const empty = dockEl.querySelector('[data-pd-lyrics-empty]');
+    if (empty) { empty.hidden = true; empty.textContent = '暂无歌词'; }
+    const seq = ++lyricSeq;
+    const t = st.tracks[st.index] || st.tracks[0] || {};
+    let lrc = String(t.lrc || '').trim();
+    if (!lrc) {
+      if (empty) { empty.textContent = '暂无歌词'; empty.hidden = false; }
+      return;
+    }
+    if (/^https?:\/\//i.test(lrc)) {
+      try {
+        const res = await fetch(lrc, { mode: 'cors' });
+        if (!res.ok) throw new Error(String(res.status));
+        lrc = await res.text();
+      } catch (_) {
+        if (seq === lyricSeq && empty) { empty.textContent = '歌词加载失败'; empty.hidden = false; }
+        return;
+      }
+    }
+    if (seq !== lyricSeq) return;
+    const rows = lrc
+      .replace(/\[[^\]]*\]/g, '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const real = rows.filter((text) => !/^(作词|作曲|编曲|制作人|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|弦乐|OP|SP)\s*[:：]/i.test(text)
+      && !/纯音乐/.test(text));
+    if (!real.length) {
+      if (empty) { empty.textContent = '纯音乐，请欣赏'; empty.hidden = false; }
+      return;
+    }
+    if (!window.Lyrica) { box.textContent = lrc; return; }
+    try {
+      lyricInst = new window.Lyrica(lrc, {
+        type: 'sync',
+        audioElement: st.audio,
+        containerElement: box,
+        animations: { type: 'scroll', autoScroll: true, wheelScroll: true, touchScroll: true, changeOnclick: true, activeLineAlignment: 'center' },
+      });
+    } catch (_) {
+      box.textContent = lrc;
+    }
   }
 
   function bindPlayers(root) {
@@ -2313,6 +2543,7 @@
         name: li.dataset.name,
         artist: li.dataset.artist,
         cover: li.dataset.cover,
+        lrc: li.dataset.lrc,
       }));
       if (!tracks.length) return;
 
@@ -2326,8 +2557,10 @@
         players.set(key, st);
         loadTrack(st, 0, false);
       }
+      st.key = key;
       st.el = el;
       bindPlayerUi(st, el);
+      registerDock(st);
       syncPlayer(st);
     });
   }
@@ -2340,6 +2573,7 @@
     st.audio.src = t.url;
     syncPlayer(st);
     syncProgress(st);
+    if (dockEl && dockEl._st === st && !dockEl.querySelector('[data-pd-lyrics]').hidden) renderDockLyrics(st);
     if (autoplay) {
       st.audio.play().catch(() => showPlayerHint(st, '浏览器拦截了自动播放，点一下播放键'));
     }
@@ -2385,6 +2619,7 @@
     el.querySelectorAll('[data-pl-track]').forEach((li) => {
       li.classList.toggle('active', Number(li.dataset.plTrack) === st.index);
     });
+    syncDock(st);
   }
 
   function syncProgress(st) {
@@ -2398,6 +2633,7 @@
     if (fill) fill.style.width = `${dur ? Math.min(100, (cur / dur) * 100) : 0}%`;
     if (curEl) curEl.textContent = fmtClock(cur);
     if (durEl) durEl.textContent = dur ? fmtClock(dur) : '--:--';
+    syncDockProgress(st);
   }
 
   function bindPlayerUi(st, el) {
@@ -2415,9 +2651,9 @@
       const node = el.querySelector(sel);
       if (node) node.onclick = fn;
     };
-    on('[data-pl-toggle]', () => togglePlayer(st));
-    on('[data-pl-prev]', () => loadTrack(st, st.index - 1, true));
-    on('[data-pl-next]', () => loadTrack(st, st.index + 1, true));
+    on('[data-pl-toggle]', () => { activateDock(st); togglePlayer(st); });
+    on('[data-pl-prev]', () => { activateDock(st); loadTrack(st, st.index - 1, true); });
+    on('[data-pl-next]', () => { activateDock(st); loadTrack(st, st.index + 1, true); });
     const seek = el.querySelector('[data-pl-seek]');
     if (seek) {
       seek.onclick = (e) => {
@@ -2428,7 +2664,7 @@
       };
     }
     el.querySelectorAll('[data-pl-track]').forEach((li) => {
-      const go = () => loadTrack(st, Number(li.dataset.plTrack), true);
+      const go = () => { activateDock(st); loadTrack(st, Number(li.dataset.plTrack), true); };
       li.onclick = go;
       li.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
     });
@@ -2668,7 +2904,7 @@
     if (!window.confirm(`删除组件「${w.title || w.id}」？`)) return;
     state.config.widgets = state.config.widgets.filter((x) => x.id !== id);
     const pl = players.get(id);
-    if (pl) { pl.audio.pause(); players.delete(id); }
+    if (pl) { pl.audio.pause(); dropDock(pl); players.delete(id); }
     // 先保存再重绘，避免新配置还没落盘就去拉组件数据导致 404
     await saveConfig({ silent: true });
     renderAll();
@@ -2680,7 +2916,95 @@
     m.hidden = false;
   }
 
+  // ---------- 网易云扫码登录（需要自建 NeteaseCloudMusicApi） ----------
+  function stopNcmLogin() {
+    if (ncmPoll) { clearInterval(ncmPoll); ncmPoll = null; }
+  }
+
+  async function fetchJsonLoose(url) {
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); }
+    catch (_) { throw new Error(`接口返回的不是 JSON（HTTP ${res.status}）`); }
+    if (!res.ok) throw new Error((data && (data.message || data.msg)) || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function startNcmLogin(btn) {
+    stopNcmLogin();
+    const body = $('#modalBody');
+    const apiInput = body && body.querySelector('[data-field="api"]');
+    const cookieInput = body && body.querySelector('[data-field="cookie"]');
+    const playlistInput = body && body.querySelector('[data-field="playlist"]');
+    const adapterInput = body && body.querySelector('[data-field="adapter"]');
+    const wrap = btn.closest('.ncm-login');
+    const box = wrap && wrap.querySelector('[data-ncm-box]');
+    const api = String(apiInput?.value || '').trim().replace(/\/+$/, '');
+    if (!api || /meting/i.test(api)) {
+      toast('扫码登录需要把接口地址填成自建 NeteaseCloudMusicApi', 'err');
+      return;
+    }
+    if (!box) return;
+    const status = (text) => {
+      box.innerHTML = `<div class="ncm-status">${esc(text)}</div>`;
+    };
+    btn.disabled = true;
+    status('正在获取二维码…');
+    try {
+      const keyData = await fetchJsonLoose(`${api}/login/qr/key?timestamp=${Date.now()}`);
+      const key = (keyData.data && keyData.data.unikey) || keyData.unikey;
+      if (!key) throw new Error('接口没有返回二维码 key');
+      const qrData = await fetchJsonLoose(`${api}/login/qr/create?key=${encodeURIComponent(key)}&qrimg=true&timestamp=${Date.now()}`);
+      const qrimg = (qrData.data && qrData.data.qrimg) || qrData.qrimg;
+      if (!qrimg) throw new Error('接口没有返回二维码图片');
+      box.innerHTML = `<div class="ncm-qr"><img src="${esc(qrimg)}" alt="网易云音乐登录二维码"></div><div class="ncm-status" data-ncm-status>请用网易云音乐 App 扫码</div>`;
+      let busy = false;
+      ncmPoll = setInterval(async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const check = await fetchJsonLoose(`${api}/login/qr/check?key=${encodeURIComponent(key)}&timestamp=${Date.now()}`);
+          const code = Number(check.code);
+          const line = box.querySelector('[data-ncm-status]');
+          if (code === 802 && line) line.textContent = '已扫码，请在手机上确认';
+          if (code === 800) { stopNcmLogin(); if (line) line.textContent = '二维码已过期，请重新点击扫码'; btn.disabled = false; }
+          if (code === 803) {
+            stopNcmLogin();
+            btn.disabled = false;
+            const cookie = String(check.cookie || '');
+            if (cookieInput && cookie) cookieInput.value = cookie;
+            if (adapterInput) adapterInput.value = 'ncm';
+            let msg = cookie ? '登录成功，Cookie 已填入' : '登录成功，但没有拿到 Cookie';
+            try {
+              const ck = `cookie=${encodeURIComponent(cookie)}`;
+              const acc = await fetchJsonLoose(`${api}/user/account?${ck}`);
+              const uid = (acc.profile && acc.profile.userId) || (acc.account && acc.account.id);
+              if (uid) {
+                const list = await fetchJsonLoose(`${api}/user/playlist?uid=${encodeURIComponent(uid)}&limit=1000&${ck}`);
+                const arr = (list && list.playlist) || [];
+                const liked = arr.find((p) => Number(p.specialType) === 5) || arr[0];
+                if (liked && playlistInput) {
+                  playlistInput.value = String(liked.id || '');
+                  msg += `，已自动绑定「${liked.name || '我的歌单'}」`;
+                }
+              }
+            } catch (_) { msg += '；自动绑定失败，可手动填歌单 ID'; }
+            if (box) box.innerHTML = `<div class="ncm-status ok">${esc(msg)}。点击保存生效。</div>`;
+          }
+        } catch (err) {
+          const line = box.querySelector('[data-ncm-status]');
+          if (line) line.textContent = `检查登录状态失败：${err.message || err}`;
+        } finally { busy = false; }
+      }, 2000);
+    } catch (err) {
+      btn.disabled = false;
+      status(`获取二维码失败：${err.message || err}（检查接口地址和 CORS）`);
+    }
+  }
+
   function closeModal() {
+    stopNcmLogin();
     const m = $('#modal');
     m.hidden = true;
     state.modal = null;
@@ -3175,6 +3499,8 @@
 
     // 弹窗内部：选择组件 / 列表增删
     $('#modalBody').addEventListener('click', (e) => {
+      const ncmBtn = e.target.closest('[data-ncm-login]');
+      if (ncmBtn) { startNcmLogin(ncmBtn); return; }
       const presetBtn = e.target.closest('.preset');
       if (presetBtn) {
         const preset = presetOf(presetBtn.dataset.type);
