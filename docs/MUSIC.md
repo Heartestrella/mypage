@@ -68,7 +68,7 @@ Cookie 会以明文保存在 Go 版的 `config.yaml` 或静态版的 `localStora
 歌词面板点播放条的「词」展开。歌词来源：
 
 - `meting`：Meting 的 `type=lrc` 返回 LRC 地址，前端按需 `fetch` 文本；
-- `ncm`：插件先请求 `/lyric?id=...&lv=-1&kv=-1&tv=-1`，同时取 `lrc.lyric` 和 `tlyric.lyric`；前 12 首直接取，其余曲目只带懒加载 LRC 地址，避免几十个请求把自建 API 打满；
+- `ncm`：插件先请求 `/lyric?id=...&lv=-1&kv=-1&tv=-1`，同时取 `lrc.lyric` 和 `tlyric.lyric`；前 12 首直接取歌词和翻译；其余曲目只带懒加载 LRC / 翻译地址，避免几十个请求把自建 API 打满；
 - 兜底：如果 Meting 没给 `lrc`，或 NCM `/lyric` 没返回文本，插件会把 `https://api.injahow.cn/meting/?server=netease&type=lrc&id=<歌曲ID>` 填进 `lrc`，前端打开歌词时再取。
 
 歌词面板支持两种显示模式，点面板右上角按钮切换：

@@ -46,7 +46,7 @@ export default {
 - `view: 'table'`：`columns`、`rows`
 - `view: 'list'`：`items: [{ title, meta, url }]`
 - `view: 'text'`：`text`
-- `view: 'audio'`：`tracks: [{ name, artist, url, cover }]`、`list`（是否显示歌单）、`hint`
+- `view: 'audio'`：`tracks: [{ name, artist, url, cover, lrc, tlrc }]`、`list`（是否显示歌单）、`hint`；`lrc` / `tlrc` 可以是 LRC 文本或 CORS 可读的 URL
 - `view: 'html'`：`html`，原样插入卡片，只有自己写的插件才用
 - 不传 `view` 时按 `values` / `series` / `rows` / `items` / `tracks` / `html` / `text` 自动判断。
 

@@ -313,6 +313,21 @@
         "text": "{\"hello\":\"world\",\"items\":[1,2,3]}",
         "refresh": 3600
       }
+    },
+    {
+      "id": "hello",
+      "name": "Hello 插件",
+      "description": "最小插件示例，返回键值数据，用来验证 Worker 和插件协议。",
+      "icon": "◌",
+      "size": "small",
+      "url": "./plugins/hello.js",
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "options": {
+        "refresh": 3600
+      }
     }
   ],
   "specVersion": "1.0",
