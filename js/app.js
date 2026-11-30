@@ -1,0 +1,4036 @@
+/* go-homepage 前端逻辑（无构建、无依赖） */
+(() => {
+  'use strict';
+
+  // =========================================================
+  // 基础工具
+  // =========================================================
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const esc = (v) =>
+    String(v ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+
+  const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+
+  const debounce = (fn, wait) => {
+    let t;
+    return (...args) => {
+      clearTimeout(t);
+      t = setTimeout(() => fn(...args), wait);
+    };
+  };
+
+  const FONT_STACKS = {
+    sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif',
+    serif: '"Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", SimSun, "AR PL UMing CN", Georgia, serif',
+    kai: '"LXGW WenKai", "LXGW WenKai Screen", "Kaiti SC", STKaiti, "AR PL KaitiM GB", "Noto Serif CJK SC", serif',
+    mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Sarasa Mono SC", "Noto Sans Mono CJK SC", monospace',
+    rounded: 'ui-rounded, "SF Pro Rounded", "HarmonyOS Sans SC", MiSans, "PingFang SC", "Microsoft YaHei UI", sans-serif',
+  };
+
+  const cssEscape = (v) => (window.CSS && CSS.escape ? CSS.escape(String(v)) : String(v).replace(/"/g, '\\"'));
+
+  const fmtBytes = (n) => {
+    const v = Number(n);
+    if (!isFinite(v) || v <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0;
+    let x = v;
+    while (x >= 1024 && i < units.length - 1) {
+      x /= 1024;
+      i += 1;
+    }
+    return `${x.toFixed(i === 0 ? 0 : x >= 100 ? 0 : 1)} ${units[i]}`;
+  };
+
+  const fmtUptime = (sec) => {
+    const s = Number(sec);
+    if (!isFinite(s) || s < 0) return '--';
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d} 天 ${h} 小时`;
+    if (h > 0) return `${h} 小时 ${m} 分`;
+    return `${m} 分钟`;
+  };
+
+  const fmtRate = (bps) => {
+    const v = Number(bps);
+    if (!isFinite(v) || v <= 0) return '0 B/s';
+    const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+    let i = 0;
+    let x = v;
+    while (x >= 1024 && i < units.length - 1) { x /= 1024; i += 1; }
+    return `${x.toFixed(i === 0 || x >= 100 ? 0 : 1)} ${units[i]}`;
+  };
+
+  const fmtRateShort = (bps) => {
+    const v = Number(bps);
+    if (!isFinite(v) || v <= 0) return '0B/s';
+    const units = ['B', 'K', 'M', 'G'];
+    let i = 0;
+    let x = v;
+    while (x >= 1024 && i < units.length - 1) { x /= 1024; i += 1; }
+    return `${x.toFixed(i === 0 || x >= 100 ? 0 : 1)}${units[i]}/s`;
+  };
+
+  const relTime = (v) => {
+    if (v === 0 || v === null || v === undefined || v === '') return '';
+    let t = 0;
+    if (typeof v === 'number') t = v > 1e12 ? Math.floor(v / 1000) : v;
+    else if (/^\d+$/.test(String(v))) t = Number(v);
+    else {
+      const p = Date.parse(v);
+      if (!Number.isNaN(p)) t = Math.floor(p / 1000);
+    }
+    if (!t) return typeof v === 'string' ? v : '';
+    const diff = Math.floor(Date.now() / 1000) - t;
+    if (diff < 0) return '刚刚';
+    if (diff < 60) return '刚刚';
+    if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+    if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} 天前`;
+    const d = new Date(t * 1000);
+    return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const SIZES = [
+    ['small', '小（1 列）'],
+    ['medium', '中（1 列）'],
+    ['large', '大（2 列）'],
+    ['full', '整行'],
+  ];
+  const ROW_H = 76;      // 窗口模式行高（px），与 CSS --row-h 保持一致
+  const WIN_MIN_H = 2;   // 窗口最小高度（行）
+
+  const state = {
+    config: null,
+    presets: [],
+    timers: new Map(),
+    editing: false,
+    cssLoaded: false,
+    modal: null,
+    dragId: null,
+    cols: 4,
+    version: '1.0.0',
+    updatedAt: 0,
+    storeMeta: null,
+  };
+
+  // =========================================================
+  // 静态版：内置预设与本地配置
+  // =========================================================
+  const STORE_KEY = 'go-homepage-static-config-v1';
+  const CSS_KEY = 'go-homepage-static-css-v1';
+  const PLUGIN_WORKER_URL = './js/plugin-worker.js';
+
+  const BUILTIN_PLUGINS = [
+    {
+      name: 'Hello 插件',
+      description: '最小插件示例，返回一组键值数据。',
+      url: './plugins/hello.js',
+      icon: '◌',
+    },
+    {
+      name: '正弦波',
+      description: '在 Worker 里计算曲线，交给首页图表渲染器。',
+      url: './plugins/sine.js',
+      icon: '∿',
+    },
+    {
+      name: '浏览器存储',
+      description: '读取 Storage API 的配额和占用，不是系统磁盘。',
+      url: './plugins/storage.js',
+      icon: '▣',
+    },
+    {
+      name: 'npm 实时信息',
+      description: '通过 ctx.fetchJson 请求 CORS API 并提取字段。',
+      url: './plugins/npm.js',
+      icon: '↯',
+    },
+    {
+      name: 'GitHub 仓库',
+      description: 'stars / fork / issue / 最近提交 / 最新 Release，公共 API 免登录。',
+      url: './plugins/github.js',
+      icon: '⌥',
+    },
+    {
+      name: '农历 · 节气 · 倒计时',
+      description: '农历、二十四节气、自定义倒计时，纯前端计算。',
+      url: './plugins/lunar.js',
+      icon: '☾',
+    },
+    {
+      name: '网易云歌单',
+      description: '填歌单链接或 ID 就能播放，Meting 免登录；设置项由插件自己声明。',
+      url: './plugins/music.js',
+      icon: '♫',
+      size: 'large',
+      options: { adapter: 'meting', api: 'https://api.injahow.cn/meting/', limit: 50, list: true, refresh: 3600 },
+    },
+    {
+      name: '汇率',
+      description: 'USD / CNY / EUR 等主要货币换算，currency-api 免密钥。',
+      url: './plugins/exchange.js',
+      icon: '¤',
+      options: { base: 'USD', targets: 'CNY,JPY,EUR,GBP,HKD', amount: 1, refresh: 900 },
+    },
+    {
+      name: '加密货币',
+      description: 'BTC / ETH / SOL / LINK 价格、24h 涨跌和市值。',
+      url: './plugins/crypto.js',
+      icon: '₿',
+      options: { ids: '90,80,48543,2751', limit: 3, refresh: 300 },
+    },
+    {
+      name: 'Hacker News',
+      description: 'HN 首页头条、分数和评论数。',
+      url: './plugins/hackernews.js',
+      icon: 'Y',
+      options: { limit: 8, minPoints: 0, refresh: 600 },
+    },
+    {
+      name: 'GitHub 用户',
+      description: '仓库数、关注者、简介和加入时间。',
+      url: './plugins/github-user.js',
+      icon: '◉',
+      options: { refresh: 1800 },
+    },
+    {
+      name: 'RSS 订阅',
+      description: '读取 RSS / Atom 订阅，列出最新文章。',
+      url: './plugins/rss.js',
+      icon: '◫',
+      options: { url: 'https://sspai.com/feed', limit: 6, refresh: 600 },
+    },
+    {
+      name: '世界时钟',
+      description: '按 IANA 时区显示当地时间，支持自定义时区列表。',
+      url: './plugins/worldclock.js',
+      icon: '◷',
+      options: { zones: 'Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York', refresh: 300 },
+    },
+    {
+      name: '快捷链接',
+      description: '自定义快捷入口，每行「名称 | 地址 | 说明」，点击直达。',
+      url: './plugins/bookmarks.js',
+      icon: '⌘',
+      options: { refresh: 3600 },
+    },
+    {
+      name: '公网 IP',
+      description: '查看公网 IP、归属地、运营商和时区，ipwho.is 免密钥。',
+      url: './plugins/ipinfo.js',
+      icon: '◎',
+      options: { refresh: 1800 },
+    },
+    {
+      name: '每日一言',
+      description: 'hitokoto 随机句子，适合放在首页当一句轻量提醒。',
+      url: './plugins/quote.js',
+      icon: '“',
+      size: 'small',
+      options: { category: 'd', refresh: 1800 },
+    },
+    {
+      name: 'GitHub 趋势',
+      description: '最近创建、star 增长快的 GitHub 仓库。',
+      url: './plugins/github-trending.js',
+      icon: '↗',
+      options: { days: 7, limit: 6, refresh: 1800 },
+    },
+    {
+      name: '番茄钟',
+      description: '专注 / 休息计时，状态写入插件存储，刷新页面可继续。',
+      url: './plugins/pomodoro.js',
+      icon: '◔',
+      size: 'small',
+      options: { focus: 25, rest: 5, refresh: 15 },
+    },
+    {
+      name: '公共假期',
+      description: 'Nager.Date 公共假日，显示接下来的节日和倒计时。',
+      url: './plugins/holidays.js',
+      icon: '▤',
+      options: { country: 'CN', limit: 6, refresh: 86400 },
+    },
+    {
+      name: '随机密码',
+      description: '本地生成高强度随机密码，可调长度和符号，不会上传。',
+      url: './plugins/password.js',
+      icon: '⌘',
+      size: 'small',
+      options: { length: 20, symbols: true, refresh: 3600 },
+    },
+    {
+      name: 'JSON 格式化',
+      description: '本地美化 / 压缩 JSON，适合调试接口返回。',
+      url: './plugins/json.js',
+      icon: '{ }',
+      options: { text: '{"hello":"world","items":[1,2,3]}', refresh: 3600 },
+    },
+  ];
+
+  const STATIC_PRESETS = [
+    {
+      type: 'weather',
+      name: '天气',
+      description: 'Open-Meteo 实况 + 5 日预报，浏览器直连',
+      defaultTitle: '天气',
+      defaultSize: 'medium',
+      defaultTtl: 900,
+      fields: [
+        { key: 'location', label: '显示地名', type: 'text', default: '南平' },
+        { key: 'latitude', label: '纬度', type: 'number', default: 26.64 },
+        { key: 'longitude', label: '经度', type: 'number', default: 118.17 },
+        { key: 'unit', label: '温度单位', type: 'select', default: 'celsius', options: [
+          { value: 'celsius', label: '摄氏度 °C' },
+          { value: 'fahrenheit', label: '华氏度 °F' },
+        ] },
+        { key: 'fixture', label: '失败兜底 JSON（可选）', type: 'text', hint: '接口不可用时读取本地示例文件', placeholder: './fixtures/weather.json' },
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 900 },
+      ],
+      defaultOptions: { location: '南平', latitude: 26.64, longitude: 118.17, unit: 'celsius', refresh: 900 },
+    },
+    {
+      type: 'custom',
+      name: '自定义 API',
+      description: '浏览器直接请求 JSON 接口，按点路径取值',
+      defaultTitle: '自定义数据',
+      defaultSize: 'medium',
+      defaultTtl: 60,
+      fields: [
+        { key: 'url', label: '接口地址', type: 'text', placeholder: 'https://api.github.com/repos/golang/go' },
+        { key: 'method', label: '请求方法', type: 'select', default: 'GET', options: [
+          { value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' },
+        ] },
+        { key: 'headers', label: '请求头（JSON）', type: 'textarea', hint: '仅支持浏览器允许的请求头', placeholder: '{"Authorization":"Bearer xxx"}' },
+        { key: 'body', label: '请求体（可选）', type: 'textarea' },
+        { key: 'fields', label: '提取字段', type: 'list', hint: '路径示例：data.list.0.name，数组长度用 #', columns: [
+          { key: 'label', label: '显示名', placeholder: 'Stars' },
+          { key: 'path', label: '路径', placeholder: 'stargazers_count' },
+          { key: 'unit', label: '单位', placeholder: '★' },
+        ] },
+        { key: 'fixture', label: '失败兜底 JSON（可选）', type: 'text', hint: '接口不可用时显示本地示例', placeholder: './fixtures/example.json' },
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 300 },
+      ],
+      defaultOptions: { method: 'GET', refresh: 300 },
+    },
+    {
+      type: 'chart',
+      name: '图表 API',
+      description: '浏览器直连 JSON 接口，多序列面积 / 折线 / 柱状图',
+      defaultTitle: '趋势',
+      defaultSize: 'medium',
+      defaultTtl: 60,
+      fields: [
+        { key: 'url', label: '接口地址', type: 'text', placeholder: 'https://api.open-meteo.com/v1/forecast?latitude=26.64&longitude=118.17&hourly=temperature_2m' },
+        { key: 'method', label: '请求方法', type: 'select', default: 'GET', options: [
+          { value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' },
+        ] },
+        { key: 'headers', label: '请求头（JSON）', type: 'textarea', hint: '仅支持浏览器允许的请求头', placeholder: '{"Authorization":"Bearer xxx"}' },
+        { key: 'body', label: '请求体（可选）', type: 'textarea' },
+        { key: 'series', label: '数据序列', type: 'list', hint: 'path 指向数字数组；留空表示整个响应就是数组', columns: [
+          { key: 'name', label: '名称', placeholder: 'CPU' },
+          { key: 'path', label: '路径', placeholder: 'hourly.temperature_2m' },
+          { key: 'color', label: '颜色', placeholder: '#4099ff' },
+        ] },
+        { key: 'labelsPath', label: 'X 轴标签路径（可选）', type: 'text', hint: '例如 hourly.time，留空则只显示点数', placeholder: 'hourly.time' },
+        { key: 'kind', label: '图表类型', type: 'select', default: 'area', options: [
+          { value: 'area', label: '面积图' }, { value: 'line', label: '折线图' }, { value: 'bar', label: '柱状图' },
+        ] },
+        { key: 'unit', label: '数值单位', type: 'text', placeholder: '°C' },
+        { key: 'max', label: 'Y 轴最大值（0 为自动）', type: 'number', default: 0 },
+        { key: 'fixture', label: '失败兜底 JSON（可选）', type: 'text', hint: '接口不可用时读取本地示例文件', placeholder: './fixtures/temperature.json' },
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 300 },
+      ],
+      defaultOptions: { kind: 'area', method: 'GET', refresh: 300, max: 0 },
+    },
+    {
+      type: 'bookmarks',
+      name: '导航书签',
+      description: '按分组展示常用网站，纯前端渲染',
+      defaultTitle: '常用导航',
+      defaultSize: 'large',
+      defaultTtl: 0,
+      clientOnly: true,
+      fields: [
+        { key: 'links', label: '链接列表', type: 'list', columns: [
+          { key: 'group', label: '分组', placeholder: '开发' },
+          { key: 'title', label: '名称', placeholder: 'GitHub' },
+          { key: 'url', label: '地址', placeholder: 'https://github.com' },
+          { key: 'icon', label: '图标', placeholder: '🐙' },
+        ] },
+        { key: 'columns', label: '每行列数', type: 'number', default: 3 },
+      ],
+      defaultOptions: { columns: 3, links: [] },
+    },
+    {
+      type: 'browser',
+      name: '浏览器环境',
+      description: '当前时区、屏幕、语言与网络信息',
+      defaultTitle: '浏览器环境',
+      defaultSize: 'medium',
+      defaultTtl: 60,
+      fields: [
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 60 },
+      ],
+      defaultOptions: { refresh: 60 },
+    },
+    {
+      type: 'runtime',
+      name: '运行状态',
+      description: '页面 JS 堆、DOM、存储、资源和帧率估算',
+      defaultTitle: '运行状态',
+      defaultSize: 'medium',
+      defaultTtl: 60,
+      fields: [
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 60 },
+      ],
+      defaultOptions: { refresh: 60 },
+    },
+    {
+      type: 'jsplugin',
+      name: 'JS 插件',
+      description: '加载 ES module 插件，默认在 Web Worker 中执行',
+      defaultTitle: 'JS 插件',
+      defaultSize: 'medium',
+      defaultTtl: 60,
+      fields: [
+        { key: 'pluginUrl', label: '插件地址', type: 'text', hint: '同源 ES module，例如 ./plugins/sine.js', default: './plugins/sine.js' },
+        { key: 'pluginCode', label: '脚本内容（可选）', type: 'textarea', hint: '填写后优先于地址；ES module，需自带 export default' },
+        { key: 'runtime', label: '执行方式', type: 'select', default: 'worker', options: [
+          { value: 'worker', label: 'Web Worker（推荐）' },
+          { value: 'main', label: '页面主线程（兜底）' },
+        ] },
+        { key: 'timeout', label: '超时（毫秒）', type: 'number', default: 8000 },
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 60 },
+      ],
+      defaultOptions: { pluginUrl: './plugins/sine.js', pluginCode: '', runtime: 'worker', timeout: 8000, refresh: 60 },
+    },
+  ];
+
+  const DEFAULT_CONFIG = {
+    schemaVersion: 2,
+    title: '我的主页',
+    subtitle: '静态版 · 浏览器直连',
+    theme: 'auto',
+    accent: '',
+    font: 'sans',
+    fontCustom: '',
+    fontSize: 14,
+    motion: 'full',
+    skin: 'zcode',
+    columns: 4,
+    search: {
+      engine: 'bing',
+      engines: [
+        { name: '必应', key: 'bing', url: 'https://www.bing.com/search?q={q}' },
+        { name: '百度', key: 'baidu', url: 'https://www.baidu.com/s?wd={q}' },
+        { name: '谷歌', key: 'google', url: 'https://www.google.com/search?q={q}' },
+        { name: 'GitHub', key: 'github', url: 'https://github.com/search?q={q}' },
+      ],
+    },
+    widgets: [
+      {
+        id: 'bookmarks', type: 'bookmarks', title: '常用导航', size: 'large',
+        options: {
+          columns: 3,
+          links: [
+            { group: '开发', icon: '⌘', title: 'GitHub', url: 'https://github.com' },
+            { group: '开发', icon: '⌁', title: 'Go', url: 'https://go.dev' },
+            { group: '工具', icon: '▤', title: 'Bilibili', url: 'https://www.bilibili.com' },
+            { group: '工具', icon: '◈', title: '知乎', url: 'https://www.zhihu.com' },
+            { group: '工具', icon: '▷', title: 'YouTube', url: 'https://www.youtube.com' },
+            { group: '工具', icon: '⌕', title: '搜索', url: 'https://www.bing.com' },
+          ],
+        },
+      },
+      {
+        id: 'weather', type: 'weather', title: '天气', size: 'medium',
+        options: { location: '南平', latitude: 26.64, longitude: 118.17, unit: 'celsius', fixture: './fixtures/weather.json', refresh: 900 },
+      },
+      {
+        id: 'runtime', type: 'runtime', title: '运行状态', size: 'medium',
+        options: { refresh: 60 },
+      },
+      {
+        id: 'npm', type: 'custom', title: 'ECharts 最新版', size: 'large',
+        options: {
+          url: 'https://registry.npmjs.org/echarts/latest',
+          method: 'GET',
+          fixture: './fixtures/npm-echarts.json',
+          fields: [
+            { label: '版本', path: 'version', unit: ' ' },
+            { label: '许可证', path: 'license', unit: ' ' },
+            { label: '文件数', path: 'dist.fileCount', unit: ' 个' },
+            { label: '依赖', path: 'dependencies.#', unit: ' 个' },
+          ],
+          refresh: 600,
+        },
+      },
+      {
+        id: 'trend', type: 'chart', title: '气温趋势', size: 'large',
+        options: {
+          url: 'https://api.open-meteo.com/v1/forecast?latitude=26.64&longitude=118.17&hourly=temperature_2m&forecast_days=1',
+          series: [{ name: '气温', path: 'hourly.temperature_2m' }],
+          labelsPath: 'hourly.time',
+          kind: 'area',
+          unit: '°C',
+          max: 0,
+          fixture: './fixtures/temperature.json',
+          refresh: 300,
+        },
+      },
+      {
+        id: 'sine-plugin', type: 'jsplugin', title: '正弦波 · JS 插件', size: 'large',
+        options: { pluginUrl: './plugins/sine.js', runtime: 'worker', timeout: 8000, refresh: 60 },
+      },
+      {
+        id: 'storage-plugin', type: 'jsplugin', title: '浏览器存储 · JS 插件', size: 'large',
+        options: { pluginUrl: './plugins/storage.js', runtime: 'worker', timeout: 8000, refresh: 60 },
+      },
+    ],
+  };
+
+  function deepClone(v) {
+    return JSON.parse(JSON.stringify(v));
+  }
+
+  function normalizeConfig(cfg) {
+    const out = Object.assign(deepClone(DEFAULT_CONFIG), cfg || {});
+    out.search = Object.assign(deepClone(DEFAULT_CONFIG.search), (cfg && cfg.search) || {});
+    if (!['full', 'subtle', 'off'].includes(out.motion)) out.motion = 'full';
+    if (!['zcode', 'vercel', 'linear', 'github', 'catppuccin', 'nord'].includes(out.skin)) out.skin = 'zcode';
+    const types = new Set(STATIC_PRESETS.map((p) => p.type));
+    out.widgets = Array.isArray(cfg && cfg.widgets)
+      ? cfg.widgets.filter((w) => w && types.has(w.type))
+      : [];
+    if (Number((cfg && cfg.schemaVersion) || 0) < 2) {
+      const present = new Set(out.widgets.map((w) => w.type));
+      for (const w of deepClone(DEFAULT_CONFIG.widgets)) {
+        if ((w.type === 'runtime' || w.type === 'jsplugin') && !present.has(w.type)) {
+          out.widgets.push(w);
+          present.add(w.type);
+        }
+      }
+    }
+    out.schemaVersion = 2;
+    return out;
+  }
+
+  function loadSavedConfig() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.widgets)) return normalizeConfig(parsed);
+      }
+    } catch (_) { /* ignore */ }
+    return normalizeConfig(DEFAULT_CONFIG);
+  }
+
+  function persistConfig() {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state.config));
+  }
+
+  function loadSavedCss() {
+    try { return localStorage.getItem(CSS_KEY) || ''; } catch (_) { return ''; }
+  }
+
+  function persistCss(css) {
+    localStorage.setItem(CSS_KEY, css || '');
+  }
+
+  // =========================================================
+  // API
+  // =========================================================
+  async function fetchJsonOnce(url, options = {}) {
+    if (!url) throw new Error('缺少接口地址');
+    let headers = {};
+    if (options.headers) {
+      if (typeof options.headers === 'string') {
+        try { headers = JSON.parse(options.headers || '{}'); }
+        catch (_) { throw new Error('请求头不是合法 JSON'); }
+      } else {
+        headers = { ...options.headers };
+      }
+    }
+    const method = (options.method || 'GET').toUpperCase();
+    const init = { method, headers, mode: 'cors', cache: 'no-store' };
+    if (method !== 'GET' && options.body) {
+      init.body = options.body;
+      if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/json';
+    }
+    let res;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      res = await fetch(url, { ...init, signal: controller.signal });
+    } catch (err) {
+      throw new Error(`网络或 CORS 拒绝：${err.message || '无法访问接口'}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    const text = await res.text();
+    if (!res.ok) {
+      const hint = res.status === 403 ? '（GitHub 等接口可能触发限流）' : '';
+      const error = new Error(`HTTP ${res.status}${hint}`);
+      error.retryable = res.status === 429 || res.status >= 500;
+      throw error;
+    }
+    try { return JSON.parse(text); }
+    catch (_) { throw new Error('接口返回的不是 JSON（可能被登录页或 CORS 拦截）'); }
+  }
+
+  async function fetchJson(url, options = {}) {
+    let last;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await fetchJsonOnce(url, options);
+      } catch (err) {
+        last = err;
+        if (err && err.retryable === false) throw err;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+      }
+    }
+    throw last;
+  }
+
+  async function fetchJsonWithFallback(url, options, fixture) {
+    try {
+      return { data: await fetchJson(url, options), fallback: false, warning: '' };
+    } catch (err) {
+      if (!fixture) throw err;
+      try {
+        return {
+          data: await fetchJson(fixture, { method: 'GET' }),
+          fallback: true,
+          warning: `主接口不可用：${err.message || '请求失败'}`,
+        };
+      } catch (_) {
+        throw err;
+      }
+    }
+  }
+
+  function pickPath(root, path) {
+    const raw = String(path || '').trim();
+    if (!raw) return root;
+    const parts = raw.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+    let cur = root;
+    for (const part of parts) {
+      if (part === '#') return Array.isArray(cur) ? cur.length : (cur && typeof cur === 'object' ? Object.keys(cur).length : 0);
+      if (cur == null) return undefined;
+      cur = cur[part];
+    }
+    return cur;
+  }
+
+  function fmtValue(v) {
+    if (v == null || v === '') return '—';
+    if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString('zh-CN') : v.toFixed(2).replace(/\.00$/, '');
+    if (typeof v === 'boolean') return v ? '是' : '否';
+    if (Array.isArray(v)) return `${v.length} 项`;
+    if (typeof v === 'object') {
+      const text = JSON.stringify(v);
+      return text.length > 80 ? `${text.slice(0, 77)}…` : text;
+    }
+    return String(v);
+  }
+
+  function seriesValues(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.map((x) => {
+      if (Array.isArray(x)) x = x.length > 1 ? x[1] : x[0];
+      else if (x && typeof x === 'object') x = x.value ?? x.count ?? Object.values(x)[0];
+      return Number(x);
+    }).filter((x) => Number.isFinite(x));
+  }
+
+  async function fetchCustom(opts = {}) {
+    const result = await fetchJsonWithFallback(opts.url, opts, opts.fixture);
+    const data = result.data;
+    const fields = Array.isArray(opts.fields) ? opts.fields : [];
+    return {
+      values: fields.map((f) => ({
+        label: f.label || f.path || '字段',
+        value: fmtValue(pickPath(data, f.path)),
+        unit: f.unit || '',
+      })),
+      fallback: result.fallback,
+      warning: result.warning,
+    };
+  }
+
+  async function fetchChart(opts = {}) {
+    const result = await fetchJsonWithFallback(opts.url, opts, opts.fixture);
+    const data = result.data;
+    const list = Array.isArray(opts.series) ? opts.series : [];
+    const series = list.map((s, i) => ({
+      name: s.name || `系列 ${i + 1}`,
+      color: s.color || '',
+      values: seriesValues(pickPath(data, s.path)),
+    })).filter((s) => s.values.length);
+    const labels = Array.isArray(pickPath(data, opts.labelsPath)) ? pickPath(data, opts.labelsPath) : [];
+    return {
+      series,
+      labels,
+      kind: opts.kind || 'area',
+      unit: opts.unit || '',
+      max: Number(opts.max) || 0,
+      fallback: result.fallback,
+      warning: result.warning,
+    };
+  }
+
+  const WEATHER = {
+    0: ['晴', '☀️'], 1: ['大部晴朗', '🌤️'], 2: ['多云', '⛅'], 3: ['阴', '☁️'],
+    45: ['雾', '🌫️'], 48: ['雾凇', '🌫️'],
+    51: ['毛毛雨', '🌦️'], 53: ['毛毛雨', '🌦️'], 55: ['毛毛雨', '🌦️'],
+    56: ['冻毛毛雨', '🌧️'], 57: ['冻毛毛雨', '🌧️'],
+    61: ['小雨', '🌧️'], 63: ['中雨', '🌧️'], 65: ['大雨', '🌧️'],
+    66: ['冻雨', '🌧️'], 67: ['冻雨', '🌧️'],
+    71: ['小雪', '🌨️'], 73: ['中雪', '🌨️'], 75: ['大雪', '🌨️'], 77: ['雪粒', '🌨️'],
+    80: ['阵雨', '🌦️'], 81: ['阵雨', '🌦️'], 82: ['强阵雨', '⛈️'],
+    85: ['阵雪', '🌨️'], 86: ['强阵雪', '🌨️'],
+    95: ['雷暴', '⛈️'], 96: ['雷暴冰雹', '⛈️'], 99: ['雷暴冰雹', '⛈️'],
+  };
+
+  function weatherInfo(code) {
+    return WEATHER[Number(code)] || ['未知', '◌'];
+  }
+
+  async function fetchWeather(opts = {}) {
+    const unit = opts.unit === 'fahrenheit' ? 'fahrenheit' : 'celsius';
+    const lat = Number(opts.latitude) || 26.64;
+    const lon = Number(opts.longitude) || 118.17;
+    const url = 'https://api.open-meteo.com/v1/forecast'
+      + `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`
+      + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m'
+      + '&daily=weather_code,temperature_2m_max,temperature_2m_min'
+      + `&temperature_unit=${unit}&timezone=auto&forecast_days=6`;
+    const result = await fetchJsonWithFallback(url, {}, opts.fixture);
+    const data = result.data;
+    const cur = data.current || {};
+    const [desc, icon] = weatherInfo(cur.weather_code);
+    const daily = data.daily || {};
+    const days = (daily.time || []).map((t, i) => {
+      const idx = i;
+      const [d, ico] = weatherInfo((daily.weather_code || [])[idx]);
+      const date = new Date(`${t}T12:00:00`);
+      return {
+        weekday: WEEK[date.getDay()] || t.slice(5),
+        icon: ico,
+        desc: d,
+        min: (daily.temperature_2m_min || [])[idx],
+        max: (daily.temperature_2m_max || [])[idx],
+      };
+    });
+    return {
+      temp: cur.temperature_2m,
+      feelsLike: cur.apparent_temperature,
+      humidity: cur.relative_humidity_2m,
+      windSpeed: cur.wind_speed_10m,
+      icon,
+      desc,
+      location: opts.location || '本地',
+      unit: unit === 'fahrenheit' ? '°F' : '°C',
+      daily: days,
+      fallback: result.fallback,
+      warning: result.warning,
+    };
+  }
+
+  function fetchBrowser() {
+    const nav = navigator;
+    const conn = nav.connection || nav.mozConnection || nav.webkitConnection || {};
+    const offset = -new Date().getTimezoneOffset() / 60;
+    const tz = `UTC${offset >= 0 ? '+' : ''}${Number.isInteger(offset) ? offset : offset.toFixed(1)}`;
+    const downlink = conn.downlink ? ` · ${conn.downlink}M` : '';
+    return {
+      values: [
+        { label: '时区', value: tz },
+        { label: '语言', value: nav.language || '—' },
+        { label: '视口', value: `${window.innerWidth}×${window.innerHeight}` },
+        { label: 'CPU 线程', value: nav.hardwareConcurrency || '—' },
+        { label: '设备内存', value: nav.deviceMemory ? `${nav.deviceMemory} GB` : '—' },
+        { label: '网络', value: conn.effectiveType ? `${conn.effectiveType.toUpperCase()}${downlink}` : (nav.onLine ? '在线' : '离线') },
+      ],
+    };
+  }
+
+  function measureFps(ms = 450) {
+    return new Promise((resolve) => {
+      if (document.hidden || typeof requestAnimationFrame !== 'function') {
+        resolve(null);
+        return;
+      }
+      let frames = 0;
+      const start = performance.now();
+      const tick = (now) => {
+        frames += 1;
+        if (now - start >= ms) {
+          resolve(Math.round((frames * 1000) / Math.max(1, now - start)));
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  async function fetchRuntime() {
+    const nav = navigator;
+    const mem = performance.memory || null;
+    let storage = null;
+    try {
+      storage = await (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null);
+    } catch (_) { /* ignore */ }
+    const nodes = document.getElementsByTagName('*').length;
+    const resources = performance.getEntriesByType('resource').length;
+    const fps = await measureFps();
+    return {
+      values: [
+        { label: 'JS 堆', value: mem ? `${fmtBytes(mem.usedJSHeapSize)} / ${fmtBytes(mem.jsHeapSizeLimit)}` : '此浏览器不提供' },
+        { label: 'DOM 节点', value: nodes.toLocaleString('zh-CN') },
+        { label: '存储占用', value: storage ? `${fmtBytes(storage.usage)} / ${fmtBytes(storage.quota)}` : '—' },
+        { label: '资源请求', value: `${resources} 个` },
+        { label: '页面帧率', value: fps == null ? '不可测' : `${fps} FPS` },
+        { label: 'CPU 线程', value: nav.hardwareConcurrency || '—' },
+      ],
+      note: '页面级估算，不是系统总占用',
+    };
+  }
+
+  const PLUGIN_STORAGE_PREFIX = 'mypage.plugin.';
+
+  function pluginStorageKey(key) {
+    return `${PLUGIN_STORAGE_PREFIX}${String(key || '').trim()}`;
+  }
+
+  function readPluginStorage(key, fallback = null) {
+    try {
+      const raw = localStorage.getItem(pluginStorageKey(key));
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writePluginStorage(key, value) {
+    const raw = JSON.stringify(value);
+    if (raw.length > 100000) throw new Error('插件存储值超过 100KB');
+    localStorage.setItem(pluginStorageKey(key), raw);
+  }
+
+  function pluginCtx(workerSide = false) {
+    return {
+      env: {
+        worker: workerSide,
+        timezone: (() => {
+          try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '—'; }
+          catch (_) { return '—'; }
+        })(),
+        language: navigator.language || '—',
+        pageUrl: location.href,
+        now: new Date().toISOString(),
+      },
+      fetchJson,
+      pickPath,
+      fmtBytes,
+      storageEstimate: async () => {
+        try { return await (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null); }
+        catch (_) { return null; }
+      },
+      sleep: (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))),
+      storage: {
+        get: (key, fallback = null) => readPluginStorage(key, fallback),
+        set: (key, value) => { writePluginStorage(key, value); return value; },
+        remove: (key) => { localStorage.removeItem(pluginStorageKey(key)); return true; },
+        keys: (prefix = '') => {
+          const out = [];
+          const p = String(prefix || '');
+          for (let i = 0; i < localStorage.length; i += 1) {
+            const k = localStorage.key(i) || '';
+            if (k.startsWith(PLUGIN_STORAGE_PREFIX)) {
+              const name = k.slice(PLUGIN_STORAGE_PREFIX.length);
+              if (name.startsWith(p)) out.push(name);
+            }
+          }
+          return out.sort();
+        },
+      },
+    };
+  }
+
+  function normalizePluginResult(data) {
+    if (data == null) return { view: 'text', text: '插件没有返回数据' };
+    if (typeof data !== 'object') return { view: 'text', text: String(data) };
+    return data;
+  }
+
+  async function runJsPluginMain(pluginUrl, options, timeout) {
+    const mod = await import(pluginUrl);
+    const plugin = mod.default || mod.plugin || mod;
+    if (!plugin || typeof plugin.run !== 'function') throw new Error('插件必须导出 run(ctx)');
+    const ctx = { ...pluginCtx(false), options: options || {} };
+    const data = await Promise.race([
+      Promise.resolve().then(() => plugin.run(ctx)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('插件执行超时')), timeout)),
+    ]);
+    return { ...normalizePluginResult(data), pluginRuntime: '页面' };
+  }
+
+  function runJsPluginWorker(pluginUrl, options, timeout) {
+    return new Promise((resolve, reject) => {
+      let worker;
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { if (worker) worker.terminate(); } catch (_) { /* ignore */ }
+        fn(value);
+      };
+      const timer = setTimeout(() => finish(reject, new Error('插件执行超时')), timeout + 500);
+      try {
+        worker = new Worker(new URL(PLUGIN_WORKER_URL, location.href).href, { type: 'module' });
+      } catch (err) {
+        finish(reject, new Error(`无法创建插件 Worker：${err.message || err}`));
+        return;
+      }
+      worker.onmessage = (event) => {
+        const payload = event.data || {};
+        if (payload.__host) {
+          try {
+            let data;
+            if (payload.type === 'storage.get') data = readPluginStorage(payload.key, null);
+            else if (payload.type === 'storage.set') { writePluginStorage(payload.key, payload.value); data = true; }
+            else if (payload.type === 'storage.remove') { localStorage.removeItem(pluginStorageKey(payload.key)); data = true; }
+            else if (payload.type === 'storage.keys') {
+              data = [];
+              for (let i = 0; i < localStorage.length; i += 1) {
+                const k = localStorage.key(i) || '';
+                if (k.startsWith(PLUGIN_STORAGE_PREFIX)) {
+                  const name = k.slice(PLUGIN_STORAGE_PREFIX.length);
+                  if (name.startsWith(String(payload.prefix || ''))) data.push(name);
+                }
+              }
+              data.sort();
+            } else throw new Error('未知存储操作');
+            worker.postMessage({ __hostReply: true, id: payload.id, ok: true, data });
+          } catch (err) {
+            worker.postMessage({ __hostReply: true, id: payload.id, ok: false, error: err.message || String(err) });
+          }
+          return;
+        }
+        if (payload.ok) {
+          finish(resolve, { ...normalizePluginResult(payload.data), pluginRuntime: 'Worker' });
+        } else {
+          finish(reject, new Error(payload.error || '插件执行失败'));
+        }
+      };
+      worker.onerror = (event) => {
+        finish(reject, new Error(event.message || '插件 Worker 加载失败'));
+      };
+      worker.postMessage({
+        pluginUrl,
+        options: options || {},
+        pageUrl: location.href,
+        timeout,
+      });
+    });
+  }
+
+  async function fetchJsPlugin(opts = {}) {
+    const raw = String(opts.pluginUrl || '').trim();
+    const code = String(opts.pluginCode || '').trim();
+    if (!raw && !code) throw new Error('插件地址和脚本内容都为空');
+    let pluginUrl = raw && /^(https?:|data:|blob:)/i.test(raw)
+      ? raw
+      : (raw ? new URL(raw, location.href).href : '');
+    let blobUrl = '';
+    if (code) {
+      blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      pluginUrl = blobUrl;
+    }
+    const timeout = clamp(Number(opts.timeout) || 8000, 1000, 30000);
+    try {
+      if (String(opts.runtime || 'worker') === 'main') {
+        return await runJsPluginMain(pluginUrl, opts, timeout);
+      }
+      try {
+        return await runJsPluginWorker(pluginUrl, opts, timeout);
+      } catch (workerErr) {
+        try {
+          return await runJsPluginMain(pluginUrl, opts, timeout);
+        } catch (mainErr) {
+          throw new Error(`Worker：${workerErr.message}；主线程：${mainErr.message}`);
+        }
+      }
+    } finally {
+      if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    }
+  }
+
+  async function fetchWidgetData(w) {
+    const opts = w.options || {};
+    switch (w.type) {
+      case 'weather': return fetchWeather(opts);
+      case 'custom': return fetchCustom(opts);
+      case 'chart': return fetchChart(opts);
+      case 'browser': return fetchBrowser(opts);
+      case 'runtime': return fetchRuntime();
+      case 'jsplugin': return fetchJsPlugin(opts);
+      default: throw new Error(`静态版不支持 ${w.type}，请改用天气 / 自定义 API / 图表 / 书签 / JS 插件`);
+    }
+  }
+
+  function toast(msg, type = 'ok') {
+    const wrap = $('#toastWrap');
+    if (!wrap) return;
+    const el = document.createElement('div');
+    el.className = `toast${type === 'err' ? ' err' : ''}`;
+    el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(8px)';
+    }, 2200);
+    setTimeout(() => el.remove(), 2600);
+  }
+
+  // =========================================================
+  // 启动
+  // =========================================================
+  async function boot() {
+    try {
+      state.presets = STATIC_PRESETS;
+      state.config = loadSavedConfig();
+      state.version = '0.9-static';
+      applySavedCss();
+      applyConfig();
+      renderAll();
+      startClock();
+      bindGlobal();
+      updateGridCols();
+      if (location.hash === '#edit') openEditor();
+      if (location.hash === '#style') {
+        openEditor();
+        switchTab('style');
+      }
+      window.addEventListener('resize', debounce(updateGridCols, 120));
+      window.addEventListener('visibilitychange', onVisibility);
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
+    } catch (err) {
+      document.body.innerHTML = `
+        <div class="fatal">
+          <h2>加载失败</h2>
+          <p>${esc(err.message || '未知错误')}</p>
+          <p>请检查浏览器是否允许 localStorage，或刷新页面重试</p>
+        </div>`;
+    }
+  }
+
+  function onVisibility() {
+    if (document.hidden) return;
+    (state.config?.widgets || []).forEach((w) => loadWidget(w));
+  }
+
+  function onSchemeChange() {
+    if (!state.config || state.config.theme === 'auto') applyTheme();
+  }
+
+  function applyConfig() {
+    const c = state.config;
+    if (!c) return;
+    document.title = c.title || '主页';
+    const tbName = $('#tbName');
+    if (tbName) tbName.textContent = c.title || 'go-homepage';
+    applyAccent(c.accent);
+    applyFont();
+    applyTheme();
+    applySkin();
+    applyMotion();
+    buildSearchEngines();
+    syncEditorFields();
+    updateGridCols();
+    refreshStatus(true);
+  }
+
+  function validHex(v) {
+    return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim() : '';
+  }
+
+  function applyAccent(accent) {
+    const root = document.documentElement;
+    if (validHex(accent)) root.style.setProperty('--accent', accent);
+    else root.style.removeProperty('--accent');
+  }
+
+  function validFontStack(v) {
+    return /^[\p{L}\p{N} ,._'"+-]{1,120}$/u.test(String(v || '').trim());
+  }
+
+  function applyFont() {
+    const root = document.documentElement;
+    const c = state.config || {};
+    let stack = FONT_STACKS[c.font] || FONT_STACKS.sans;
+    if (c.font === 'custom') {
+      const custom = String(c.fontCustom || '').trim();
+      stack = validFontStack(custom) ? custom : FONT_STACKS.sans;
+    }
+    root.style.setProperty('--font-sans', stack);
+    const size = clamp(Number(c.fontSize) || 14, 12, 18);
+    root.style.setProperty('--ui-font-size', `${size}px`);
+  }
+
+  function applyMotion() {
+    const mode = ['full', 'subtle', 'off'].includes(state.config?.motion) ? state.config.motion : 'full';
+    document.documentElement.dataset.motion = mode;
+  }
+
+  function applyTheme() {
+    const pref = state.config?.theme || 'auto';
+    const dark = pref === 'dark' || (pref === 'auto' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const btn = $('#themeBtn');
+    if (btn) btn.textContent = dark ? '☀' : '☾';
+    const rt = $('#railTheme');
+    if (rt) rt.textContent = pref === 'auto' ? `auto · ${dark ? 'dark' : 'light'}` : pref;
+    const meta = $('#cfgAccent');
+    if (meta && !validHex(state.config?.accent)) meta.value = dark ? '#f5f5f5' : '#171717';
+  }
+
+
+  // ---------- 界面主题 ----------
+  const SKINS = [
+    { id: 'zcode', name: '默认', colors: ['#161616', '#2b2b2b', '#ffffff'] },
+    { id: 'vercel', name: '黑白', colors: ['#000000', '#0a0a0a', '#ededed'] },
+    { id: 'linear', name: '靛蓝', colors: ['#08090a', '#101113', '#5e6ad2'] },
+    { id: 'github', name: '代码', colors: ['#0d1117', '#161b22', '#2f81f7'] },
+    { id: 'catppuccin', name: '紫调', colors: ['#1e1e2e', '#313244', '#cba6f7'] },
+    { id: 'nord', name: '极地', colors: ['#2e3440', '#3b4252', '#88c0d0'] },
+  ];
+
+  function applySkin() {
+    const id = SKINS.some((s) => s.id === state.config?.skin) ? state.config.skin : 'zcode';
+    document.documentElement.dataset.skin = id;
+  }
+
+  function renderSkinGrid() {
+    const wrap = $('#skinGrid');
+    if (!wrap) return;
+    const cur = SKINS.some((s) => s.id === state.config?.skin) ? state.config.skin : 'zcode';
+    wrap.innerHTML = SKINS.map((s) => `
+      <button type="button" class="skin-item${s.id === cur ? ' active' : ''}" data-skin="${s.id}" title="${esc(s.name)}">
+        <span class="skin-swatch" aria-hidden="true">${s.colors.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
+        <span class="skin-name">${esc(s.name)}</span>
+      </button>`).join('');
+  }
+
+  function buildSearchEngines() {
+    const sel = $('#searchEngine');
+    if (!sel) return;
+    const engines = state.config?.search?.engines || [];
+    sel.innerHTML = engines
+      .map((e) => `<option value="${esc(e.key)}">${esc(e.name)}</option>`)
+      .join('');
+    const cur = state.config?.search?.engine;
+    if (engines.some((e) => e.key === cur)) sel.value = cur;
+  }
+
+  function updateGridCols() {
+    const width = window.innerWidth;
+    // 侧栏 208px；设置面板打开时占据左侧 360px 并替换侧栏
+    const rail = width > 960 ? (state.editing ? 0 : 208) : 0;
+    const editor = state.editing && width > 960 ? 360 : 0;
+    const pad = width > 1200 ? 40 : width > 960 ? 32 : 24;
+    const avail = width - rail - editor - pad;
+    const fullAvail = width - (width > 960 ? 208 : 0) - pad;
+    const maxByWidth = fullAvail < 520 ? 1 : fullAvail < 900 ? 2 : fullAvail < 1180 ? 3 : fullAvail < 1500 ? 4 : fullAvail < 1800 ? 5 : 8;
+    const fit = Math.max(1, Math.floor((avail + 12) / (172 + 12)));
+    const max = Math.min(maxByWidth, fit);
+    const cols = clamp(Number(state.config?.columns) || 4, 1, max);
+    state.cols = cols;
+    document.documentElement.style.setProperty('--cols', String(cols));
+    const rc = $('#railCols');
+    if (rc) rc.textContent = String(cols);
+    applyWindowLayout();
+    syncTabIndicators();
+    syncRailIndicators();
+  }
+
+  // =========================================================
+  // 窗口式布局：拖动标题栏移动，拖八向把手缩放，占格不重叠
+  // =========================================================
+  function intOr(v, d) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : d;
+  }
+
+  function windowMode() {
+    const canHover = window.matchMedia('(hover: hover)').matches;
+    const noTouch = !navigator.maxTouchPoints;
+    return state.cols >= 2 && window.innerWidth > 760 && (canHover || noTouch);
+  }
+
+  function defaultRect(w, cols) {
+    const size = w.size || 'medium';
+    if (size === 'full') return { w: cols, h: 3 };
+    if (size === 'large') return { w: Math.min(2, cols), h: 3 };
+    if (size === 'small') return { w: 1, h: 2 };
+    return { w: 1, h: 3 };
+  }
+
+  function computeWindowLayout(cols) {
+    const widgets = state.config?.widgets || [];
+    const occupied = new Set();
+    const key = (x, y) => `${x}:${y}`;
+    const free = (x, y, w, h) => {
+      if (x < 0 || y < 0 || x + w > cols || w < 1 || h < WIN_MIN_H) return false;
+      for (let yy = y; yy < y + h; yy += 1) {
+        for (let xx = x; xx < x + w; xx += 1) {
+          if (occupied.has(key(xx, yy))) return false;
+        }
+      }
+      return true;
+    };
+    const mark = (x, y, w, h) => {
+      for (let yy = y; yy < y + h; yy += 1) {
+        for (let xx = x; xx < x + w; xx += 1) occupied.add(key(xx, yy));
+      }
+    };
+    const out = new Map();
+    for (const w of widgets) {
+      const d = defaultRect(w, cols);
+      const ww = intOr(w.w, 0);
+      const hh = intOr(w.h, 0);
+      const rw = clamp(ww > 0 ? ww : d.w, 1, cols);
+      const rh = clamp(hh >= WIN_MIN_H ? hh : d.h, WIN_MIN_H, 12);
+      let x = intOr(w.x, 0);
+      let y = intOr(w.y, 0);
+      if (!free(x, y, rw, rh)) {
+        let placed = false;
+        for (let yy = 0; yy < 200 && !placed; yy += 1) {
+          for (let xx = 0; xx <= cols - rw; xx += 1) {
+            if (free(xx, yy, rw, rh)) { x = xx; y = yy; placed = true; break; }
+          }
+        }
+        if (!placed) { x = 0; y = 0; }
+      }
+      out.set(w.id, { x, y, w: rw, h: rh });
+      // 首次进入窗口模式时把落点写回配置，之后拖动只影响自己，别的窗口不会重排
+      if (w.x === undefined || w.x === null || w.y === undefined || w.y === null) {
+        w.x = x; w.y = y;
+      }
+      if (!w.w) w.w = rw;
+      if (!w.h) w.h = rh;
+      mark(x, y, rw, rh);
+    }
+    return out;
+  }
+
+  function applyWindowLayout() {
+    const grid = $('#grid');
+    if (!grid) return;
+    const on = windowMode();
+    document.documentElement.dataset.windows = on ? 'on' : 'off';
+    const cards = $$('.card', grid);
+    if (!on) {
+      cards.forEach((card) => {
+        card.style.gridColumn = '';
+        card.style.gridRow = '';
+        delete card.dataset.x; delete card.dataset.y;
+        delete card.dataset.w; delete card.dataset.h;
+      });
+      return;
+    }
+    const layout = computeWindowLayout(state.cols);
+    cards.forEach((card) => {
+      const r = layout.get(card.dataset.id);
+      if (!r) return;
+      card.style.gridColumn = `${r.x + 1} / span ${r.w}`;
+      card.style.gridRow = `${r.y + 1} / span ${r.h}`;
+      card.dataset.x = String(r.x); card.dataset.y = String(r.y);
+      card.dataset.w = String(r.w); card.dataset.h = String(r.h);
+    });
+  }
+
+  function gridMetrics() {
+    const grid = $('#grid');
+    const cs = getComputedStyle(grid);
+    const gap = parseFloat(cs.columnGap) || 12;
+    const rowGap = parseFloat(cs.rowGap) || gap;
+    const rect = grid.getBoundingClientRect();
+    const cols = state.cols || 4;
+    const colW = (rect.width - gap * (cols - 1)) / cols;
+    const rowH = parseFloat(cs.gridAutoRows) || ROW_H;
+    return { grid, cols, gap, rowGap, colW, rowH, left: rect.left, top: rect.top, width: rect.width };
+  }
+
+  function isRectFree(r, exceptId) {
+    if (r.x < 0 || r.y < 0 || r.x + r.w > state.cols || r.w < 1 || r.h < WIN_MIN_H) return false;
+    return !$$('.card', $('#grid')).some((card) => {
+      if (card.dataset.id === exceptId) return false;
+      const o = {
+        x: intOr(card.dataset.x, 0), y: intOr(card.dataset.y, 0),
+        w: intOr(card.dataset.w, 1), h: intOr(card.dataset.h, 1),
+      };
+      return r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h;
+    });
+  }
+
+  function ensureGhost() {
+    let el = $('#winGhost');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'winGhost';
+      el.className = 'win-ghost';
+      $('#grid').appendChild(el);
+    }
+    return el;
+  }
+
+  function showGhost(r, bad = false) {
+    const m = gridMetrics();
+    const el = ensureGhost();
+    el.classList.add('on');
+    el.classList.toggle('bad', bad);
+    el.style.left = `${r.x * (m.colW + m.gap)}px`;
+    el.style.top = `${r.y * (m.rowH + m.rowGap)}px`;
+    el.style.width = `${r.w * m.colW + (r.w - 1) * m.gap}px`;
+    el.style.height = `${r.h * m.rowH + (r.h - 1) * m.rowGap}px`;
+  }
+
+  function hideGhost() {
+    const el = $('#winGhost');
+    if (el) el.classList.remove('on');
+  }
+
+  function rectSize(r, cols) {
+    if (r.w >= cols) return 'full';
+    if (r.w >= 2) return 'large';
+    if (r.h <= 2) return 'small';
+    return 'medium';
+  }
+
+  function applyWindowRect(id, r) {
+    const w = (state.config?.widgets || []).find((x) => x.id === id);
+    if (!w) return;
+    w.x = r.x; w.y = r.y; w.w = r.w; w.h = r.h;
+    w.size = rectSize(r, state.cols);
+    const card = $(`.card[data-id="${cssEscape(id)}"]`);
+    if (card) card.className = `card size-${w.size}`;
+    applyWindowLayout();
+    renderWidgetList();
+    persistSoon();
+  }
+
+  function startWindowMove(e, card) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const m = gridMetrics();
+    const start = {
+      x: intOr(card.dataset.x, 0), y: intOr(card.dataset.y, 0),
+      w: intOr(card.dataset.w, 1), h: intOr(card.dataset.h, WIN_MIN_H),
+    };
+    const rect = card.getBoundingClientRect();
+    const offX = e.clientX - rect.left;
+    const offY = e.clientY - rect.top;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let moved = false;
+    let target = { ...start };
+    let valid = true;
+    card.style.animation = 'none';
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved) {
+        moved = true;
+        card.classList.add('win-dragging');
+        document.body.classList.add('win-busy');
+      }
+      card.style.transform = `translate(${dx}px, ${dy}px)`;
+      const nx = clamp(Math.round((rect.left + dx - m.left) / (m.colW + m.gap)), 0, Math.max(0, m.cols - start.w));
+      const ny = Math.max(0, Math.round((rect.top + dy - m.top) / (m.rowH + m.rowGap)));
+      target = { ...start, x: nx, y: ny };
+      valid = isRectFree(target, card.dataset.id);
+      showGhost(target, !valid);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.classList.remove('win-busy');
+      card.classList.remove('win-dragging');
+      card.style.transform = '';
+      hideGhost();
+      if (moved && valid) applyWindowRect(card.dataset.id, target);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
+  function startWindowResize(e, card, dir) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const m = gridMetrics();
+    const start = {
+      x: intOr(card.dataset.x, 0), y: intOr(card.dataset.y, 0),
+      w: intOr(card.dataset.w, 1), h: intOr(card.dataset.h, WIN_MIN_H),
+    };
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let target = { ...start };
+    let valid = true;
+    card.style.animation = 'none';
+    card.classList.add('win-resizing');
+    document.body.classList.add('win-busy');
+    showGhost(target, false);
+
+    const onMove = (ev) => {
+      const dCol = Math.round((ev.clientX - sx) / (m.colW + m.gap));
+      const dRow = Math.round((ev.clientY - sy) / (m.rowH + m.rowGap));
+      const r = { ...start };
+      if (dir.includes('e')) r.w = clamp(start.w + dCol, 1, m.cols - start.x);
+      if (dir.includes('s')) r.h = clamp(start.h + dRow, WIN_MIN_H, 12);
+      if (dir.includes('w')) {
+        const nx = clamp(start.x + dCol, 0, start.x + start.w - 1);
+        r.x = nx;
+        r.w = start.x + start.w - nx;
+      }
+      if (dir.includes('n')) {
+        const ny = clamp(start.y + dRow, 0, start.y + start.h - WIN_MIN_H);
+        r.y = ny;
+        r.h = start.y + start.h - ny;
+      }
+      target = r;
+      valid = isRectFree(r, card.dataset.id);
+      showGhost(r, !valid);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      card.classList.remove('win-resizing');
+      document.body.classList.remove('win-busy');
+      hideGhost();
+      if (valid) applyWindowRect(card.dataset.id, target);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
+  function bindWindowInteractions() {
+    const grid = $('#grid');
+    if (!grid || grid.dataset.winBound) return;
+    grid.dataset.winBound = '1';
+    grid.addEventListener('pointerdown', (e) => {
+      if (document.documentElement.dataset.windows !== 'on') return;
+      const card = e.target.closest('.card');
+      if (!card) return;
+      const handle = e.target.closest('.win-handle');
+      const head = e.target.closest('.card-head');
+      if (handle) { startWindowResize(e, card, handle.dataset.dir); return; }
+      if (head && !e.target.closest('button, input, select, a')) startWindowMove(e, card);
+    });
+  }
+
+
+  // ---------- 右键菜单 ----------
+  let ctxMenuEl = null;
+
+  function closeCtxMenu() {
+    if (!ctxMenuEl) return false;
+    ctxMenuEl.remove();
+    ctxMenuEl = null;
+    return true;
+  }
+
+  function showContextMenu(x, y, items) {
+    closeCtxMenu();
+    const menu = document.createElement('div');
+    menu.className = 'ctx-menu';
+    menu.id = 'ctxMenu';
+    menu.setAttribute('role', 'menu');
+    items.forEach((item) => {
+      if (item.sep) {
+        const sep = document.createElement('div');
+        sep.className = 'ctx-sep';
+        menu.appendChild(sep);
+        return;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ctx-item${item.danger ? ' danger' : ''}`;
+      btn.setAttribute('role', 'menuitem');
+      btn.textContent = item.label;
+      btn.addEventListener('click', () => {
+        closeCtxMenu();
+        item.run();
+      });
+      menu.appendChild(btn);
+    });
+    menu.style.left = '-9999px';
+    menu.style.top = '0px';
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    ctxMenuEl = menu;
+  }
+
+  function resetWindowLayout() {
+    (state.config?.widgets || []).forEach((w) => {
+      delete w.x; delete w.y; delete w.w; delete w.h;
+    });
+    applyWindowLayout();
+    persistSoon();
+  }
+
+  function openCardContextMenu(e, card) {
+    const id = card.dataset.id;
+    const w = (state.config?.widgets || []).find((x) => x.id === id);
+    if (!w) return;
+    showContextMenu(e.clientX, e.clientY, [
+      { label: '编辑组件', run: () => openEditModal(id) },
+      { label: '刷新数据', run: () => loadWidget(w, true) },
+      { label: '重置窗口', run: () => {
+        delete w.x; delete w.y; delete w.w; delete w.h;
+        applyWindowLayout();
+        persistSoon();
+      } },
+      { sep: true },
+      { label: '添加组件', run: openAddModal },
+      { sep: true },
+      { label: '删除组件', danger: true, run: () => removeWidget(id) },
+    ]);
+  }
+
+  function bindContextMenus() {
+    document.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('input, textarea, select, button, .rail, .titlebar, .statusbar, .editor')) return;
+      const card = e.target.closest('.card');
+      if (card) {
+        e.preventDefault();
+        openCardContextMenu(e, card);
+        return;
+      }
+      e.preventDefault();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: '添加组件', run: openAddModal },
+        { label: '整理窗口', run: resetWindowLayout },
+        { sep: true },
+        { label: '打开设置', run: () => { if (!state.editing) openEditor(); } },
+      ]);
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (ctxMenuEl && !ctxMenuEl.contains(e.target)) closeCtxMenu();
+    });
+    document.addEventListener('scroll', closeCtxMenu, true);
+    window.addEventListener('resize', closeCtxMenu);
+  }
+
+  // ---------- tab / 侧栏滑动指示器 ----------
+  function ensureIndicator(container, cls) {
+    let el = container.querySelector(`.${cls}`);
+    if (!el) {
+      el = document.createElement('span');
+      el.className = cls;
+      container.prepend(el);
+    }
+    return el;
+  }
+
+  function syncTabIndicators() {
+    const tabs = $('.tabs');
+    if (!tabs) return;
+    const active = $('.tab.active', tabs);
+    const ind = ensureIndicator(tabs, 'tab-indicator');
+    if (!active || !active.offsetWidth) { ind.style.width = '0px'; return; }
+    ind.style.width = `${Math.max(0, active.offsetWidth - 6)}px`;
+    ind.style.transform = `translateX(${active.offsetLeft + 3}px)`;
+  }
+
+  function syncRailIndicators() {
+    $$('.rail-section').forEach((section) => {
+      const active = $('.rail-item.active', section);
+      if (!active) return;
+      const ind = ensureIndicator(section, 'rail-indicator');
+      const horizontal = getComputedStyle(section).flexDirection === 'row';
+      if (horizontal) {
+        ind.style.left = `${active.offsetLeft}px`;
+        ind.style.right = 'auto';
+        ind.style.top = '0';
+        ind.style.width = `${active.offsetWidth}px`;
+        ind.style.height = `${active.offsetHeight}px`;
+        ind.style.transform = 'none';
+      } else {
+        ind.style.left = '0';
+        ind.style.right = '0';
+        ind.style.top = '0';
+        ind.style.width = '';
+        ind.style.height = `${active.offsetHeight}px`;
+        ind.style.transform = `translateY(${active.offsetTop}px)`;
+      }
+    });
+  }
+
+
+  // =========================================================
+  // 时钟
+  // =========================================================
+  let clockTimer = null;
+
+  function startClock() {
+    tick();
+    clearInterval(clockTimer);
+    clockTimer = setInterval(tick, 1000);
+  }
+
+  function tick() {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    const t = $('#clockTime');
+    const s = $('#clockSec');
+    const d = $('#clockDate');
+    const g = $('#clockGreeting');
+    const rc = $('#railClock');
+    if (t) t.textContent = `${hh}:${mm}`;
+    if (s) s.textContent = ss;
+    if (rc) rc.textContent = `${hh}:${mm}`;
+    if (d) d.textContent = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} · ${WEEK[now.getDay()]}`;
+    const h = now.getHours();
+    const auto = h < 5 ? '夜深了' : h < 9 ? '早上好' : h < 12 ? '上午好'
+      : h < 14 ? '中午好' : h < 18 ? '下午好' : h < 22 ? '晚上好' : '夜深了';
+    if (g) g.textContent = state.config?.subtitle
+      ? `${state.config.subtitle} · ${auto}`
+      : auto;
+  }
+
+  function refreshStatus(resetUpdated) {
+    const widgets = state.config?.widgets || [];
+    const count = widgets.length;
+    const rw = $('#railWidgetCount');
+    if (rw) rw.textContent = String(count);
+    const sbw = $('#sbWidgets');
+    if (sbw) sbw.textContent = `${count} 个组件`;
+    const ver = `v${state.version || '1.0.0'}`;
+    const sbv = $('#sbVersion');
+    if (sbv) sbv.textContent = ver;
+    const rv = $('#railVersion');
+    if (rv) rv.textContent = ver;
+    if (resetUpdated || !state.updatedAt) state.updatedAt = Date.now();
+    const upd = $('#sbUpdated');
+    if (upd) {
+      const d = new Date(state.updatedAt);
+      upd.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} 更新`;
+    }
+  }
+
+  // =========================================================
+  // 网格渲染
+  // =========================================================
+  function renderAll() {
+    clearTimers();
+    const grid = $('#grid');
+    grid.innerHTML = '';
+    const widgets = state.config?.widgets || [];
+    for (const w of widgets) grid.appendChild(buildCard(w));
+    updateGridCols();
+    for (const w of widgets) loadWidget(w);
+    renderWidgetList();
+    refreshStatus(false);
+  }
+
+  function clearTimers() {
+    for (const t of state.timers.values()) clearTimeout(t);
+    state.timers.clear();
+  }
+
+  function presetOf(type) {
+    return state.presets.find((p) => p.type === type);
+  }
+
+  function buildCard(w) {
+    const el = document.createElement('section');
+    el.className = `card size-${w.size || 'medium'}`;
+    el.style.setProperty('--card-i', String(state.config?.widgets?.indexOf(w) ?? 0));
+    el.dataset.id = w.id;
+    el.dataset.type = w.type;
+    el.innerHTML = `
+      <header class="card-head">
+        <span class="card-title">${esc(w.title || presetOf(w.type)?.defaultTitle || w.type)}</span>
+        <span class="card-tools">
+          <span class="dot loading" data-dot></span>
+          <button class="mini-btn" data-act="refresh" title="刷新">↻</button>
+          <button class="mini-btn" data-act="edit" title="编辑">✎</button>
+          <button class="mini-btn" data-act="delete" title="删除">✕</button>
+        </span>
+      </header>
+      <div class="card-body" data-body>
+        <div class="skeleton"><i style="width:62%"></i><i style="width:88%"></i><i style="width:44%"></i></div>
+      </div>
+      ${['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].map((d) => `<span class="win-handle" data-dir="${d}" aria-hidden="true"></span>`).join('')}`;
+    el.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const act = btn.dataset.act;
+      if (act === 'refresh') loadWidget(w, true);
+      if (act === 'edit') openEditModal(w.id);
+      if (act === 'delete') removeWidget(w.id);
+    });
+    return el;
+  }
+
+  function setDot(dot, cls) {
+    if (!dot) return;
+    dot.className = `dot ${cls}`;
+  }
+
+  async function loadWidget(w, force = false) {
+    const card = $(`.card[data-id="${cssEscape(w.id)}"]`);
+    if (!card) return;
+    const body = $('[data-body]', card);
+    const dot = $('[data-dot]', card);
+    const preset = presetOf(w.type);
+
+    if (preset?.clientOnly) {
+      body.innerHTML = renderByType(w, null);
+      bindPlayers(body);
+      bindPluginActions(body);
+      setDot(dot, 'ok');
+      state.updatedAt = Date.now();
+      refreshStatus(false);
+      return;
+    }
+
+    setDot(dot, 'loading');
+    try {
+      const data = await fetchWidgetData(w, force);
+      body.innerHTML = renderByType(w, data);
+      bindPlayers(body);
+      bindPluginActions(body);
+      setDot(dot, 'ok');
+    } catch (err) {
+      body.innerHTML = `<div class="error-box"><span>⚠</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
+      setDot(dot, 'err');
+    }
+    state.updatedAt = Date.now();
+    refreshStatus(false);
+    schedule(w);
+  }
+
+  function schedule(w) {
+    clearTimeout(state.timers.get(w.id));
+    const preset = presetOf(w.type);
+    let sec = Number(w.options?.refresh) || preset?.defaultTtl || 300;
+    if (!Number.isFinite(sec) || sec < 5) sec = 5;
+    if (sec > 3600) sec = 3600;
+    const delay = sec * 1000 + Math.random() * 1200;
+    const timer = setTimeout(() => {
+      if (document.hidden) {
+        state.timers.set(w.id, setTimeout(() => loadWidget(w), 60000));
+        return;
+      }
+      loadWidget(w);
+    }, delay);
+    state.timers.set(w.id, timer);
+  }
+
+  function renderByType(w, data) {
+    const fn = RENDERERS[w.type] || (String(w.type || '').startsWith('plugin-') ? renderPlugin : null);
+    if (!fn) return '<div class="error-box">暂不支持该组件类型</div>';
+    try {
+      return fn(data, w);
+    } catch (err) {
+      return `<div class="error-box">${esc(err.message || '渲染失败')}</div>`;
+    }
+  }
+
+  // =========================================================
+  // 各组件渲染
+  // =========================================================
+  const RENDERERS = {
+    weather: renderWeather,
+    system: renderSystem,
+    docker: renderDocker,
+    rss: renderRSS,
+    ipinfo: renderIP,
+    httpcheck: renderHTTP,
+    custom: renderCustom,
+    chart: renderChart,
+    bookmarks: renderBookmarks,
+    browser: renderBrowser,
+    runtime: renderRuntime,
+    jsplugin: renderPlugin,
+  };
+
+  function fallbackFoot(d) {
+    if (!d || !d.fallback) return '';
+    return `<div class="data-foot"><span>本地示例</span><span>${esc(d.warning || '主接口不可用')}</span></div>`;
+  }
+
+  function renderWeather(d) {
+    if (!d) return '';
+    const u = d.unit || '°C';
+    const days = (d.daily || []).slice(1, 6);
+    return `
+      <div class="weather">
+        <div class="weather-now">
+          <div class="weather-icon">${esc(d.icon)}</div>
+          <div>
+            <div class="weather-temp">${Math.round(d.temp)}<span>${esc(u)}</span></div>
+            <div class="weather-desc">${esc(d.desc)} · ${esc(d.location)}</div>
+          </div>
+        </div>
+        <div class="weather-meta">
+          <span>体感 ${Math.round(d.feelsLike)}${esc(u)}</span>
+          <span>湿度 ${d.humidity}%</span>
+          <span>风速 ${Math.round(d.windSpeed)} km/h</span>
+        </div>
+        ${days.length ? `<div class="forecast">${days.map((x) => `
+          <div class="fc">
+            <span class="fc-day">${esc(x.weekday)}</span>
+            <span class="fc-ico">${esc(x.icon)}</span>
+            <span class="fc-temp">${Math.round(x.min)}°/${Math.round(x.max)}°</span>
+          </div>`).join('')}</div>` : ''}
+        ${fallbackFoot(d)}
+      </div>`;
+  }
+
+  function renderSystem(d, w) {
+    if (!d) return '';
+    const mode = w?.options?.display || 'graph';
+    const hist = Array.isArray(d.history) ? d.history : [];
+    const last = hist[hist.length - 1] || {};
+    const netIn = Number(last.netIn || 0);
+    const netOut = Number(last.netOut || 0);
+
+    const meta = `
+      <div class="sys-meta">
+        <span title="${esc(d.hostname || '')}">up ${esc(fmtUptime(d.uptime))}</span>
+        <span>${d.cores || '--'} 核</span>
+        <span>load ${Number(d.load1 || 0).toFixed(2)}</span>
+        ${netIn || netOut ? `<span class="sys-net">↓ ${fmtRate(netIn)} · ↑ ${fmtRate(netOut)}</span>` : ''}
+      </div>`;
+
+    if (mode === 'graph') {
+      const netMax = Math.max(512 * 1024, ...hist.map((s) => Number(s.netIn || 0) + Number(s.netOut || 0)));
+      const cells = [
+        { name: 'CPU', key: 'cpu', text: `${Number(d.cpu || 0).toFixed(1)}%`, max: 100, color: 'var(--color-chart-1)' },
+        { name: '内存', key: 'mem', text: `${Number(d.memPercent || 0).toFixed(1)}%`, max: 100, color: 'var(--color-chart-2)' },
+        { name: '磁盘', key: 'disk', text: `${Number(d.diskPercent || 0).toFixed(1)}%`, max: 100, color: 'var(--color-chart-3)' },
+        { name: '网络', key: 'net', text: fmtRateShort(netIn + netOut), max: netMax, color: 'var(--color-chart-6)' },
+      ];
+      return `
+        <div class="sys-graph">
+          ${cells.map((c) => `
+            <div class="spark-cell" style="--spark:${c.color}">
+              <span class="spark-name">${c.name}</span>
+              ${sparkline(hist, c.key, c.max)}
+              <span class="spark-val">${esc(c.text)}</span>
+            </div>`).join('')}
+          <div class="spark-axis"><span>${spanLabel(hist)}</span><span>现在</span></div>
+        </div>
+        ${meta}`;
+    }
+
+    if (mode === 'rings') {
+      const rings = [
+        { name: 'CPU', pct: d.cpu, text: `${Number(d.cpu || 0).toFixed(1)}%`, color: 'var(--color-chart-1)' },
+        { name: '内存', pct: d.memPercent, text: `${Number(d.memPercent || 0).toFixed(1)}%`, color: 'var(--color-chart-2)' },
+        { name: '磁盘', pct: d.diskPercent, text: `${Number(d.diskPercent || 0).toFixed(1)}%`, color: 'var(--color-chart-3)' },
+        { name: '负载', pct: d.cores ? (Number(d.load1 || 0) / d.cores) * 100 : 0, text: Number(d.load1 || 0).toFixed(2), color: 'var(--color-chart-6)' },
+      ];
+      return `
+        <div class="sys-rings">
+          ${rings.map((r) => ringGauge(r.name, r.pct, r.text, r.color)).join('')}
+        </div>
+        ${meta}`;
+    }
+
+    const lvl = (pct) => (Number(pct) >= 90 ? ' crit' : Number(pct) >= 80 ? ' warn' : '');
+    const rows = [
+      ['CPU', d.cpu, `${Number(d.cpu || 0).toFixed(1)}%`],
+      ['内存', d.memPercent, `${fmtBytes(d.memUsed)} / ${fmtBytes(d.memTotal)}`],
+      ['磁盘', d.diskPercent, `${fmtBytes(d.diskUsed)} / ${fmtBytes(d.diskTotal)}`],
+    ];
+    return `
+      <div class="sys">
+        ${rows.map(([label, pct, text]) => `
+          <div class="bar-row">
+            <div class="bar-label"><span>${label}</span><span class="bar-val">${esc(text)}</span></div>
+            <div class="bar"><i class="${lvl(pct).trim()}" style="width:${clamp(pct || 0, 0, 100)}%"></i></div>
+          </div>`).join('')}
+        ${meta}
+      </div>`;
+  }
+
+  // 迷你曲线：把采样序列压进 200×44 的 viewBox
+  function sparkline(hist, key, max) {
+    const w = 200;
+    const h = 26;
+    const pad = 1;
+    const vals = hist.map((s) => Number(key === 'net' ? Number(s.netIn || 0) + Number(s.netOut || 0) : s[key]) || 0);
+    const top = Math.max(Number(max) || 100, 1);
+    let pts;
+    if (vals.length <= 1) {
+      const v = vals.length ? vals[0] : 0;
+      const y = pad + (1 - clamp(v / top, 0, 1)) * (h - pad * 2);
+      pts = [{ x: 0, y }, { x: w, y }];
+    } else {
+      pts = vals.map((v, i) => ({
+        x: (i / (vals.length - 1)) * w,
+        y: pad + (1 - clamp(v / top, 0, 1)) * (h - pad * 2),
+      }));
+    }
+    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const area = `M${pts[0].x.toFixed(1)},${h} ${line.replace(/^M/, 'L')} L${pts[pts.length - 1].x.toFixed(1)},${h} Z`;
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+      <line class="spark-grid" x1="0" y1="${(h * 0.33).toFixed(1)}" x2="${w}" y2="${(h * 0.33).toFixed(1)}"/>
+      <line class="spark-grid" x1="0" y1="${(h * 0.66).toFixed(1)}" x2="${w}" y2="${(h * 0.66).toFixed(1)}"/>
+      <path class="spark-area" d="${area}"/>
+      <path class="spark-line" d="${line}"/>
+    </svg>`;
+  }
+
+  function spanLabel(hist) {
+    if (!hist.length) return '采样中';
+    if (hist.length < 2) return '采样中';
+    const span = Math.max(0, (hist[hist.length - 1].t || 0) - (hist[0].t || 0));
+    if (span >= 60) return `-${Math.round(span / 60)} 分钟`;
+    return `-${span}s`;
+  }
+
+  function ringGauge(name, pct, text, color) {
+    const p = clamp(Number(pct) || 0, 0, 100);
+    const r = 26;
+    const circ = 2 * Math.PI * r;
+    const stroke = p >= 90 ? 'var(--color-destructive)' : p >= 80 ? 'var(--color-warning)' : color;
+    return `<div class="ring" style="--ring:${stroke}">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="ring-track" cx="32" cy="32" r="${r}"/>
+        <circle class="ring-val" cx="32" cy="32" r="${r}" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${(circ * (1 - p / 100)).toFixed(2)}"/>
+      </svg>
+      <div class="ring-txt"><b>${esc(text)}</b><span>${esc(name)}</span></div>
+    </div>`;
+  }
+
+  function renderDocker(d) {
+    if (!d) return '';
+    const list = d.containers || [];
+    if (!list.length) return '<div class="empty">没有容器</div>';
+    return `
+      <div class="docker-list">
+        ${list.slice(0, 12).map((c) => `
+          <div class="docker-item" title="${esc(c.image || '')}">
+            <span class="state-dot ${esc(c.state)}"></span>
+            <span class="docker-name">${esc(c.name)}</span>
+            <span class="docker-status">${esc(c.status)}</span>
+          </div>`).join('')}
+        ${list.length > 12 ? `<div class="more">还有 ${list.length - 12} 个容器</div>` : ''}
+      </div>`;
+  }
+
+  function renderRSS(d) {
+    if (!d) return '';
+    const items = d.items || [];
+    if (!items.length) return '<div class="empty">暂无内容</div>';
+    return `
+      <div class="rss-list">
+        ${items.map((it) => `
+          <a class="rss-item" href="${esc(it.link)}" target="_blank" rel="noopener noreferrer" title="${esc(it.summary || '')}">
+            <span class="rss-title">${esc(it.title || '无标题')}</span>
+            <span class="rss-date">${esc(relTime(it.pubAt || it.date))}</span>
+          </a>`).join('')}
+      </div>`;
+  }
+
+  function renderIP(d) {
+    if (!d) return '';
+    const loc = [d.country, d.region, d.city].filter(Boolean).join(' · ');
+    return `
+      <div class="ip">
+        <div class="ip-addr">${esc(d.ip)}</div>
+        <div class="ip-meta">
+          ${loc ? `<span>${esc(loc)}</span>` : ''}
+          ${d.timezone ? `<span>${esc(d.timezone)}</span>` : ''}
+        </div>
+        ${d.isp ? `<div class="ip-isp">${esc(d.isp)}</div>` : ''}
+      </div>`;
+  }
+
+  function renderHTTP(d) {
+    if (!d) return '';
+    const list = d.results || [];
+    if (!list.length) return '<div class="empty">暂无监控项</div>';
+    return `
+      <div class="check-list">
+        ${list.map((x) => `
+          <div class="check-item" title="${esc(x.url || '')}">
+            <span class="state-dot ${x.ok ? 'running' : 'exited'}"></span>
+            <span class="check-name">${esc(x.name)}</span>
+            <span class="check-code">${x.ok ? (x.status || 'OK') : esc(x.error || 'FAIL')}</span>
+            <span class="check-lat">${x.latencyMs != null ? `${x.latencyMs}ms` : ''}</span>
+          </div>`).join('')}
+      </div>`;
+  }
+
+  function renderCustom(d) {
+    if (!d) return '';
+    const vals = d.values || [];
+    if (!vals.length) return '<div class="empty">未提取到字段，请检查路径</div>';
+    return `
+      <div class="kv-list">
+        ${vals.map((v) => `
+          <div class="kv">
+            <div class="kv-label">${esc(v.label)}</div>
+            <div class="kv-value">${esc(v.value)}<span class="kv-unit">${esc(v.unit || '')}</span></div>
+          </div>`).join('')}
+      </div>${fallbackFoot(d)}`;
+  }
+
+  function renderChart(d) {
+    if (!d || !Array.isArray(d.series) || !d.series.length) {
+      return '<div class="empty">没有可绘制的数据</div>';
+    }
+    const unit = d.unit || '';
+    const palette = ['var(--color-chart-1)', 'var(--color-chart-2)', 'var(--color-chart-3)', 'var(--color-chart-4)', 'var(--color-chart-5)', 'var(--color-chart-6)'];
+    const colorOf = (c, i) => (/^#[0-9a-fA-F]{3,8}$/.test(String(c || '')) ? c : palette[i % palette.length]);
+    const series = d.series.map((s, i) => ({
+      name: String(s.name || `系列 ${i + 1}`),
+      color: colorOf(s.color, i),
+      values: (s.values || []).map(Number).filter((v) => Number.isFinite(v)),
+    })).filter((s) => s.values.length);
+    if (!series.length) return '<div class="empty">没有可绘制的数字</div>';
+
+    const points = series.reduce((n, s) => Math.min(n, s.values.length), Infinity);
+    const all = series.flatMap((s) => s.values.slice(0, points));
+    let lo = Math.min(...all);
+    let hi = Math.max(...all);
+    if (hi === lo) {
+      hi = lo + 1;
+      lo = Math.max(0, lo - 0.5);
+    }
+    const fixedMax = Number(d.max) > 0;
+    if (fixedMax) {
+      hi = Number(d.max);
+      lo = Math.min(0, Number(d.min) || 0);
+    } else if (unit === '%' && lo >= 0 && hi <= 100) {
+      lo = 0;
+      hi = 100;
+    } else {
+      const pad = (hi - lo) * 0.08 || 1;
+      hi += pad;
+      lo = lo >= 0 ? Math.max(0, lo - pad) : lo - pad;
+    }
+
+    const W = 300, H = 160, L = 36, R = 8, T = 8, B = 22;
+    const pw = W - L - R;
+    const ph = H - T - B;
+    const xFor = (i) => (points <= 1 ? L + pw / 2 : L + (i / (points - 1)) * pw);
+    const yFor = (v) => T + ph - ((v - lo) / (hi - lo || 1)) * ph;
+    const fmtTick = (v) => {
+      const abs = Math.abs(v);
+      if (abs >= 10000) return `${(v / 1000).toFixed(0)}k`;
+      if (abs >= 1000) return `${(v / 1000).toFixed(1)}k`;
+      if (abs >= 100) return v.toFixed(0);
+      if (abs >= 10) return v.toFixed(0);
+      return v.toFixed(1).replace(/\.0$/, '');
+    };
+    const shortLabel = (s) => {
+      s = String(s || '');
+      if (!s) return '';
+      if (s.length >= 16 && s[10] === 'T') return s.slice(11, 16);
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(5, 10);
+      return s.length > 12 ? `${s.slice(0, 10)}…` : s;
+    };
+
+    const ticks = [0, 1, 2, 3, 4].map((k) => {
+      const v = hi - ((hi - lo) * k) / 4;
+      const y = T + (ph * k) / 4;
+      return `<line class="chart-grid" x1="${L}" y1="${y.toFixed(1)}" x2="${W - R}" y2="${y.toFixed(1)}"/>
+        <text class="chart-tick" x="${L - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end">${esc(fmtTick(v))}</text>`;
+    }).join('');
+
+    const paths = series.map((s) => {
+      const vals = s.values.slice(0, points);
+      const line = vals.map((v, i) => `${i ? 'L' : 'M'}${xFor(i).toFixed(1)},${yFor(v).toFixed(1)}`).join(' ');
+      if (d.kind === 'bar') {
+        const bw = Math.max(1.5, (pw / Math.max(points, 1)) * (series.length > 1 ? 0.55 : 0.72));
+        const group = bw * series.length;
+        const si = series.indexOf(s);
+        return vals.map((v, i) => {
+          const x = xFor(i) - group / 2 + si * bw;
+          const y = yFor(v);
+          const h = Math.max(1, T + ph - y);
+          return `<rect class="chart-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${s.color}"><title>${esc(`${d.labels?.[i] || `#${i + 1}`} · ${s.name}: ${fmtChartVal(v)}${unit}`)}</title></rect>`;
+        }).join('');
+      }
+      const area = d.kind === 'area' && points > 1
+        ? `<path class="chart-area" d="M${xFor(0).toFixed(1)},${(T + ph).toFixed(1)} ${line.replace(/^M/, 'L')} L${xFor(points - 1).toFixed(1)},${(T + ph).toFixed(1)} Z" fill="${s.color}"/>`
+        : '';
+      const dots = vals.map((v, i) => (i % Math.max(1, Math.ceil(points / 48)) === 0 || i === points - 1)
+        ? `<circle class="chart-dot" cx="${xFor(i).toFixed(1)}" cy="${yFor(v).toFixed(1)}" r="2" fill="${s.color}"><title>${esc(`${d.labels?.[i] || `#${i + 1}`} · ${s.name}: ${fmtChartVal(v)}${unit}`)}</title></circle>`
+        : '').join('');
+      return `${area}<path class="chart-line" d="${line}" stroke="${s.color}"/>${dots}`;
+    }).join('');
+
+    const idxs = points <= 1 ? [0] : [0, Math.floor((points - 1) / 2), points - 1];
+    const anchors = ['start', 'middle', 'end'];
+    const xLabels = (d.labels || []).length
+      ? idxs.map((idx, k) => d.labels[idx]
+        ? `<text class="chart-xlabel" x="${xFor(idx).toFixed(1)}" y="${H - 4}" text-anchor="${anchors[k]}">${esc(shortLabel(d.labels[idx]))}</text>`
+        : '').join('')
+      : '';
+
+    const legend = series.map((s) => {
+      const last = s.values[Math.min(points, s.values.length) - 1];
+      return `<span class="chart-legend-item"><i style="background:${s.color}"></i>${esc(s.name)}<b>${esc(fmtChartVal(last))}${esc(unit)}</b></span>`;
+    }).join('');
+
+    return `
+      <div class="chart-card">
+        <div class="chart-legend">${legend}</div>
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.map((s) => s.name).join('、'))}">
+          ${ticks}
+          ${paths}
+          ${xLabels}
+        </svg>
+        <div class="chart-foot"><span>${points} 个数据点</span><span>${[d.pluginRuntime ? `JS 插件 · ${d.pluginRuntime}` : (d.fallback ? '本地示例' : '浏览器直连'), d.warning || '', d.status ? d.status : '', d.latencyMs != null ? `${d.latencyMs}ms` : ''].filter(Boolean).join(' · ')}</span></div>
+      </div>`;
+  }
+
+  function renderPlugin(d) {
+    if (!d) return '';
+    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html'].includes(d.view)
+      ? d.view
+      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : d.html ? 'html' : d.text ? 'text' : 'raw');
+    const foot = pluginActionsBar(d) + pluginFoot(d);
+    if (view === 'kv') {
+      let vals = Array.isArray(d.values) ? d.values : [];
+      if (!vals.length) {
+        vals = Object.entries(d)
+          .filter(([k, v]) => !['view', 'latencyMs', 'updatedAt'].includes(k) && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'))
+          .map(([k, v]) => ({ label: k, value: String(v) }));
+      }
+      if (!vals.length) return '<div class="empty">插件没有返回可展示的数据</div>' + foot;
+      return `
+        <div class="kv-list">
+          ${vals.map((v) => `
+            <div class="kv">
+              <div class="kv-label">${esc(v.label)}</div>
+              <div class="kv-value">${esc(v.value)}<span class="kv-unit">${esc(v.unit || '')}</span></div>
+            </div>`).join('')}
+        </div>${foot}`;
+    }
+    if (view === 'chart') {
+      if (!Array.isArray(d.series) || !d.series.length) return '<div class="empty">插件返回的 chart 数据为空</div>' + foot;
+      return renderChart({ ...d, kind: d.kind || 'area' });
+    }
+    if (view === 'table') {
+      const columns = Array.isArray(d.columns) ? d.columns : [];
+      const rows = (Array.isArray(d.rows) ? d.rows : []).slice(0, 200);
+      if (!rows.length) return '<div class="empty">插件返回的表格为空</div>' + foot;
+      const cols = columns.length
+        ? columns.map((c) => (typeof c === 'string' ? { key: '', label: c } : { key: c.key || '', label: c.label || c.key || '' }))
+        : Object.keys(rows[0] && typeof rows[0] === 'object' && !Array.isArray(rows[0]) ? rows[0] : {}).map((k) => ({ key: k, label: k }));
+      const cell = (row, idx, col) => {
+        if (Array.isArray(row)) return row[idx];
+        if (col.key) return row[col.key];
+        return Object.values(row)[idx];
+      };
+      return `
+        <div class="plugin-table-wrap">
+          <table class="plugin-table">
+            ${cols.length ? `<thead><tr>${cols.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr></thead>` : ''}
+            <tbody>${rows.map((row) => `<tr>${(cols.length ? cols : Object.values(row)).map((c, i) => `<td>${esc(cell(row, i, c))}</td>`).join('')}</tr>`).join('')}</tbody>
+          </table>
+        </div>${foot}`;
+    }
+    if (view === 'list') {
+      const items = (Array.isArray(d.items) ? d.items : []).slice(0, 100);
+      if (!items.length) return `<div class="empty">${d.hint ? esc(d.hint) : '插件返回的列表为空'}</div>` + foot;
+      const kvHtml = Array.isArray(d.values) && d.values.length
+        ? `<div class="kv-list">${d.values.map((v) => `
+            <div class="kv">
+              <div class="kv-label">${esc(v.label)}</div>
+              <div class="kv-value">${esc(v.value)}<span class="kv-unit">${esc(v.unit || '')}</span></div>
+            </div>`).join('')}</div>`
+        : '';
+      return `${kvHtml}
+        <div class="plugin-list">
+          ${items.map((it) => {
+            const title = typeof it === 'string' ? it : it.title;
+            const meta = typeof it === 'string' ? '' : (it.meta || it.subtitle || '');
+            const href = typeof it === 'object' && it && /^(https?:|\/)/i.test(String(it.url || '')) ? it.url : '';
+            const acts = (typeof it === 'object' && it && Array.isArray(it.actions)) ? it.actions.filter((a) => a && a.key) : [];
+            const actHtml = acts.length
+              ? `<span class="plugin-list-acts">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}" data-plugin-target="${esc(it.id ?? '')}">${esc(a.label || a.key)}</button>`).join('')}</span>`
+              : '';
+            const body = `<span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}${actHtml}`;
+            return (href && !acts.length)
+              ? `<a class="plugin-list-item" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
+              : `<div class="plugin-list-item">${body}</div>`;
+          }).join('')}
+        </div>${foot}`;
+    }
+    if (view === 'audio') return renderAudio(d) + foot;
+    if (view === 'html') return `<div class="plugin-html">${d.html || ''}</div>${foot}`;
+    if (view === 'text') return `<pre class="plugin-text">${esc(d.text || '')}</pre>${foot}`;
+    return `<pre class="plugin-raw">${esc(JSON.stringify(d, null, 2))}</pre>${foot}`;
+  }
+
+  function pluginActionsBar(d) {
+    const acts = Array.isArray(d && d.actions) ? d.actions.filter((a) => a && a.key) : [];
+    if (!acts.length) return '';
+    return `<div class="plugin-actions">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}">${esc(a.label || a.key)}</button>`).join('')}</div>`;
+  }
+
+  function bindPluginActions(root) {
+    root.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-plugin-action]');
+      if (!btn || !root.contains(btn)) return;
+      e.preventDefault();
+      const card = root.closest('.card');
+      const id = card && card.dataset.id;
+      if (!id) return;
+      runWidgetAction(id, btn.dataset.pluginAction, btn.dataset.pluginTarget || '');
+    });
+  }
+
+  async function runWidgetAction(id, action, target) {
+    const w = (state.config.widgets || []).find((x) => x.id === id);
+    if (!w || !action) return;
+    const card = $(`.card[data-id="${cssEscape(id)}"]`);
+    const body = card && $('[data-body]', card);
+    if (!body) return;
+    body.classList.add('busy');
+    try {
+      const data = await fetchJsPlugin({
+        ...(w.options || {}),
+        __action: action,
+        __payload: target ? { id: target } : null,
+      });
+      body.innerHTML = renderByType(w, data);
+      bindPlayers(body);
+      bindPluginActions(body);
+    } catch (err) {
+      toast(err.message || '操作失败', 'err');
+    } finally {
+      body.classList.remove('busy');
+    }
+  }
+
+  function pluginFoot(d) {
+    const parts = [];
+    if (d.latencyMs != null) parts.push(`${d.latencyMs}ms`);
+    if (d.updatedAt) {
+      try {
+        parts.push(new Date(Number(d.updatedAt) * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      } catch (_) { /* ignore */ }
+    }
+    return `<div class="plugin-foot"><span>JS 插件${d.pluginRuntime ? ` · ${esc(d.pluginRuntime)}` : ''}</span><span>${parts.join(' · ')}</span></div>`;
+  }
+
+  function fmtChartVal(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return '--';
+    const abs = Math.abs(n);
+    if (abs >= 10000) return `${(n / 1000).toFixed(0)}k`;
+    if (abs >= 1000) return `${(n / 1000).toFixed(1)}k`;
+    if (abs >= 100) return n.toFixed(0);
+    return n.toFixed(1).replace(/\.0$/, '');
+  }
+
+  function renderBookmarks(_data, w) {
+    const links = (w?.options?.links || []).filter((l) => l && (l.url || l.title));
+    if (!links.length) return '<div class="empty">暂无书签，点右上角编辑添加</div>';
+    const groups = new Map();
+    for (const l of links) {
+      const g = String(l.group || '常用').trim() || '常用';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(l);
+    }
+    const cols = clamp(Number(w?.options?.columns) || 3, 1, 6);
+    return `
+      <div class="bm-groups">
+        ${[...groups].map(([g, items]) => `
+          <div class="bm-group">
+            <div class="bm-group-name">${esc(g)}</div>
+            <div class="bm-links" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">
+              ${items.map((l) => {
+                const href = normalizeUrl(l.url);
+                return `
+                <a class="bm" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}">
+                  <span class="bm-ico">${iconHtml(l.icon, l)}</span>
+                  <span class="bm-title">${esc(l.title || hostOf(href) || href)}</span>
+                </a>`;
+              }).join('')}
+            </div>
+          </div>`).join('')}
+      </div>`;
+  }
+
+  // 链接没写协议时补 https://，否则 favicon 推导和跳转都会失效
+  function normalizeUrl(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//')) return raw;
+    return `https://${raw.replace(/^\/+/, '')}`;
+  }
+
+  function hostOf(url) {
+    try {
+      const u = new URL(normalizeUrl(url));
+      return u.hostname || '';
+    } catch {
+      return '';
+    }
+  }
+
+  // 图标优先级：手填图片地址 > 手填 Emoji/文字 > 站点 favicon > 首字母色块
+  function iconHtml(icon, link) {
+    const raw = String(icon || '').trim();
+    const letter = esc(letterOf(link));
+    if (raw && isImageIcon(raw)) {
+      return `<img class="bm-fav" src="${esc(raw)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-letter="${letter}">`;
+    }
+    if (raw) return `<span class="bm-emoji">${esc(raw)}</span>`;
+
+    const host = hostOf(link?.url);
+    if (!host) return `<span class="bm-letter">${letter}</span>`;
+
+    const bare = host.replace(/^www\./, '');
+    // 依次尝试：站点自带的 favicon → DuckDuckGo → iowen（国内可达），都失败再退回首字母
+    const chain = [
+      `https://icons.duckduckgo.com/ip3/${bare}.ico`,
+      `https://api.iowen.cn/favicon/${bare}.png`,
+    ];
+    return `<img class="bm-fav" src="${esc(`https://${host}/favicon.ico`)}" alt="" loading="lazy"
+      referrerpolicy="no-referrer" data-letter="${letter}" data-chain="${esc(chain.join('|'))}">`;
+  }
+
+  function isImageIcon(v) {
+    return /^(https?:)?\/\//i.test(v) || v.startsWith('/') || v.startsWith('data:');
+  }
+
+  function letterOf(link) {
+    const t = String(link?.title || '').trim() || hostOf(link?.url);
+    const ch = [...t][0] || '?';
+    return /[a-z]/.test(ch) ? ch.toUpperCase() : ch;
+  }
+
+  // favicon 降级：后备服务 → 首字母色块
+  function faviconFallback(el) {
+    const rest = String(el.dataset.chain || '').split('|').filter(Boolean);
+    if (rest.length) {
+      el.dataset.chain = rest.slice(1).join('|');
+      el.src = rest[0];
+      armFavicon(el);
+      return;
+    }
+    const span = document.createElement('span');
+    span.className = 'bm-letter';
+    span.textContent = el.dataset.letter || '?';
+    el.replaceWith(span);
+  }
+
+  // 有些域名会一直挂着不响应，超时也要降级，否则图标位置空白
+  const favTimers = new WeakMap();
+  function armFavicon(el) {
+    clearTimeout(favTimers.get(el));
+    const timer = setTimeout(() => {
+      if (!el.isConnected) return;
+      if (el.complete && el.naturalWidth > 0) return;
+      faviconFallback(el);
+    }, 4000);
+    favTimers.set(el, timer);
+  }
+
+  window.addEventListener('error', (e) => {
+    const el = e.target;
+    if (!el || el.tagName !== 'IMG' || !el.classList.contains('bm-fav')) return;
+    faviconFallback(el);
+  }, true);
+
+  // 新插入的图标也挂上超时保护（innerHTML 渲染不会触发 load 事件回调）
+  if (typeof MutationObserver === 'function') {
+    const mo = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const node of r.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.matches?.('img.bm-fav')) armFavicon(node);
+          else node.querySelectorAll?.('img.bm-fav').forEach(armFavicon);
+        }
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function renderBrowser(d) {
+    const vals = (d && d.values) || [];
+    if (!vals.length) return '<div class="empty">暂无浏览器信息</div>';
+    return `
+      <div class="kv-list browser-kv">
+        ${vals.map((v) => `
+          <div class="kv">
+            <div class="kv-label">${esc(v.label)}</div>
+            <div class="kv-value">${esc(v.value)}</div>
+          </div>`).join('')}
+      </div>`;
+  }
+
+  function renderRuntime(d) {
+    const vals = (d && d.values) || [];
+    if (!vals.length) return '<div class="empty">暂无运行数据</div>';
+    return `
+      <div class="kv-list runtime-kv">
+        ${vals.map((v) => `
+          <div class="kv">
+            <div class="kv-label">${esc(v.label)}</div>
+            <div class="kv-value">${esc(v.value)}</div>
+          </div>`).join('')}
+      </div>
+      <div class="data-foot"><span>${esc(d.note || '页面级估算')}</span><span>刷新时采样</span></div>`;
+  }
+
+  // =========================================================
+  // 播放器（插件 view: audio）
+  // =========================================================
+  const players = new Map(); // cardId -> { tracks, index, audio, el, bound }
+  let dockEl = null;
+  let dockKey = '';
+  let lyricInst = null;
+  let lyricSeq = 0;
+  let ncmPoll = null;
+
+  function fmtClock(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function renderAudio(d) {
+    const tracks = (Array.isArray(d?.tracks) ? d.tracks : []).filter((t) => t && t.url);
+    if (!tracks.length) {
+      const why = d?.hint ? `：${esc(d.hint)}` : '，在设置里填歌单链接或 ID';
+      return `<div class="empty">没有可播放的曲目${why}</div>`;
+    }
+    const first = tracks[0];
+    const list = `
+      <ol class="pl-list" data-pl-list${d.list === false ? ' hidden' : ''}>
+        ${tracks.map((t, i) => `
+          <li class="pl-track${i === 0 ? ' active' : ''}" data-pl-track="${i}" role="button" tabindex="0"
+              data-url="${esc(t.url)}" data-name="${esc(t.name || '')}"
+              data-artist="${esc(t.artist || '')}" data-cover="${esc(t.cover || '')}"
+              data-lrc="${esc(t.lrc || '')}" data-tlrc="${esc(t.tlrc || '')}">
+            <span class="pl-idx">${i + 1}</span>
+            <span class="pl-name-cell">${esc(t.name || '未知曲目')}</span>
+            <span class="pl-artist-cell">${esc(t.artist || '')}</span>
+          </li>`).join('')}
+      </ol>`;
+    const art = first.cover
+      ? `<img data-pl-cover src="${esc(first.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+      : '<span class="pl-art-ph" data-pl-ph aria-hidden="true">♫</span>';
+    return `
+      <div class="player" data-player>
+        <div class="pl-art">${art}</div>
+        <div class="pl-main">
+          <div class="pl-top">
+            <div class="pl-now">
+              <div class="pl-name" data-pl-name>${esc(first.name || '未知曲目')}</div>
+              <div class="pl-artist" data-pl-artist>${esc(first.artist || '')}</div>
+            </div>
+            <div class="pl-ctrl">
+              <button type="button" class="pl-btn" data-pl-prev title="上一首" aria-label="上一首">⏮</button>
+              <button type="button" class="pl-btn play" data-pl-toggle title="播放" aria-label="播放">▶</button>
+              <button type="button" class="pl-btn" data-pl-next title="下一首" aria-label="下一首">⏭</button>
+            </div>
+          </div>
+          <div class="pl-bar" data-pl-seek><i data-pl-fill></i></div>
+          <div class="pl-times"><span data-pl-cur>00:00</span><span data-pl-dur>00:00</span></div>
+          ${list}
+          ${d.hint ? `<div class="pl-hint">${esc(d.hint)}</div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  // ---------- 底部播放条 / 歌词 ----------
+  function ensureDock() {
+    if (dockEl) return dockEl;
+    const el = document.createElement('div');
+    el.id = 'playerDock';
+    el.className = 'player-dock';
+    el.hidden = true;
+    el.innerHTML = `
+      <section class="pd-lyrics" data-pd-lyrics hidden>
+        <div class="pd-lyrics-bg" data-pd-bg></div>
+        <div class="pd-lyrics-top">
+          <div class="pd-lyrics-now">
+            <img data-pd-lyrics-cover alt="" referrerpolicy="no-referrer">
+            <div><strong data-pd-lyrics-title>—</strong><span data-pd-lyrics-artist></span></div>
+          </div>
+          <button type="button" class="pd-lyrics-mode" data-pd-lyrics-mode title="切换歌词显示" aria-label="切换到右侧全屏歌词" aria-pressed="false">右侧全屏</button>
+          <button type="button" class="pd-close" data-pd-lyrics-close title="收起歌词" aria-label="收起歌词">✕</button>
+        </div>
+        <div class="pd-lyrics-scroll" data-pd-lyrics-box></div>
+        <div class="pd-lyrics-empty" data-pd-lyrics-empty hidden>暂无歌词</div>
+      </section>
+      <div class="pd-bar">
+        <button type="button" class="pd-art" data-pd-art title="展开歌词" aria-label="展开歌词">
+          <span class="pd-art-fallback" data-pd-fallback>♫</span>
+          <img data-pd-cover alt="" loading="lazy" referrerpolicy="no-referrer">
+        </button>
+        <div class="pd-meta">
+          <div class="pd-title" data-pd-title>—</div>
+          <div class="pd-artist" data-pd-artist></div>
+        </div>
+        <div class="pd-mid">
+          <div class="pd-controls">
+            <button type="button" class="pd-ico" data-pd-prev title="上一首" aria-label="上一首">⏮</button>
+            <button type="button" class="pd-play" data-pd-toggle title="播放" aria-label="播放">▶</button>
+            <button type="button" class="pd-ico" data-pd-next title="下一首" aria-label="下一首">⏭</button>
+          </div>
+          <div class="pd-line">
+            <span data-pd-cur>00:00</span>
+            <div class="pd-seek" data-pd-seek><i data-pd-fill></i></div>
+            <span data-pd-dur>--:--</span>
+          </div>
+        </div>
+        <div class="pd-tools">
+          <button type="button" class="pd-text" data-pd-lyrics-toggle>词</button>
+          <button type="button" class="pd-close" data-pd-close title="收起播放条" aria-label="收起播放条">✕</button>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    dockEl = el;
+    bindDockUi();
+    return el;
+  }
+
+  function activateDock(st) {
+    if (!st || !st.key) return;
+    ensureDock();
+    if (dockKey && dockKey !== st.key) {
+      const old = dockEl._st;
+      const oldCard = old && old.el && old.el.closest('.card');
+      if (oldCard) oldCard.classList.remove('music-dock-source');
+    }
+    dockKey = st.key;
+    dockEl._st = st;
+    dockEl.hidden = false;
+    document.body.classList.add('has-dock');
+    const card = st.el && st.el.closest('.card');
+    if (card) card.classList.add('music-dock-source');
+    syncDock(st);
+  }
+
+  function registerDock(st) {
+    ensureDock();
+    if (!dockKey || dockKey === st.key) activateDock(st);
+  }
+
+  function dropDock(st) {
+    if (!dockEl || (st && dockEl._st !== st)) return;
+    const oldCard = st && st.el && st.el.closest('.card');
+    if (oldCard) oldCard.classList.remove('music-dock-source');
+    dockEl.hidden = true;
+    dockEl._st = null;
+    dockKey = '';
+    document.body.classList.remove('has-dock');
+    document.body.classList.remove('lyrics-full');
+    toggleDockLyrics(false);
+  }
+
+  function bindDockUi() {
+    if (!dockEl || dockEl.dataset.bound) return;
+    dockEl.dataset.bound = '1';
+    const st = () => dockEl && dockEl._st;
+    const q = (sel) => dockEl && dockEl.querySelector(sel);
+    q('[data-pd-toggle]').onclick = () => { const s = st(); if (s) togglePlayer(s); };
+    q('[data-pd-prev]').onclick = () => { const s = st(); if (s) loadTrack(s, s.index - 1, true); };
+    q('[data-pd-next]').onclick = () => { const s = st(); if (s) loadTrack(s, s.index + 1, true); };
+    q('[data-pd-art]').onclick = () => toggleDockLyrics();
+    q('[data-pd-lyrics-toggle]').onclick = () => toggleDockLyrics();
+    q('[data-pd-lyrics-mode]').onclick = () => toggleDockLyricsMode();
+    q('[data-pd-lyrics-close]').onclick = () => toggleDockLyrics(false);
+    q('[data-pd-close]').onclick = () => dropDock(st());
+    const seek = q('[data-pd-seek]');
+    if (seek) {
+      seek.onclick = (e) => {
+        const s = st();
+        if (!s) return;
+        const r = seek.getBoundingClientRect();
+        if (!r.width || !s.audio.duration) return;
+        s.audio.currentTime = clamp((e.clientX - r.left) / r.width, 0, 1) * s.audio.duration;
+        syncProgress(s);
+      };
+    }
+  }
+
+  function syncDock(st) {
+    if (!dockEl || dockEl._st !== st || dockEl.hidden) return;
+    const t = st.tracks[st.index] || st.tracks[0] || {};
+    const cover = dockEl.querySelector('[data-pd-cover]');
+    const fallback = dockEl.querySelector('[data-pd-fallback]');
+    if (cover) {
+      if (t.cover) { cover.src = t.cover; cover.style.display = 'block'; }
+      else { cover.removeAttribute('src'); cover.style.display = 'none'; }
+    }
+    if (fallback) fallback.style.display = t.cover ? 'none' : 'grid';
+    const title = dockEl.querySelector('[data-pd-title]');
+    const artist = dockEl.querySelector('[data-pd-artist]');
+    const btn = dockEl.querySelector('[data-pd-toggle]');
+    if (title) title.textContent = t.name || '未知曲目';
+    if (artist) artist.textContent = t.artist || '';
+    if (btn) {
+      const playing = !st.audio.paused;
+      btn.textContent = playing ? '⏸' : '▶';
+      btn.title = playing ? '暂停' : '播放';
+    }
+    const bg = dockEl.querySelector('[data-pd-bg]');
+    if (bg) bg.style.backgroundImage = t.cover ? `url(${JSON.stringify(t.cover)})` : '';
+    const lcover = dockEl.querySelector('[data-pd-lyrics-cover]');
+    if (lcover) {
+      if (t.cover) { lcover.src = t.cover; lcover.style.display = 'block'; }
+      else { lcover.removeAttribute('src'); lcover.style.display = 'none'; }
+    }
+    const ltitle = dockEl.querySelector('[data-pd-lyrics-title]');
+    const lartist = dockEl.querySelector('[data-pd-lyrics-artist]');
+    if (ltitle) ltitle.textContent = t.name || '未知曲目';
+    if (lartist) lartist.textContent = t.artist || '';
+    const lbtn = dockEl.querySelector('[data-pd-lyrics-toggle]');
+    const lyrics = dockEl.querySelector('[data-pd-lyrics]');
+    if (lbtn && lyrics) lbtn.classList.toggle('active', !lyrics.hidden);
+    syncDockProgress(st);
+  }
+
+  function syncDockProgress(st) {
+    if (!dockEl || dockEl._st !== st || dockEl.hidden) return;
+    const dur = Number(st.audio.duration) || 0;
+    const cur = Number(st.audio.currentTime) || 0;
+    const fill = dockEl.querySelector('[data-pd-fill]');
+    const curEl = dockEl.querySelector('[data-pd-cur]');
+    const durEl = dockEl.querySelector('[data-pd-dur]');
+    if (fill) fill.style.width = `${dur ? Math.min(100, (cur / dur) * 100) : 0}%`;
+    if (curEl) curEl.textContent = fmtClock(cur);
+    if (durEl) durEl.textContent = dur ? fmtClock(dur) : '--:--';
+  }
+
+  function setDockLyricsMode(mode) {
+    if (!dockEl) return;
+    const panel = dockEl.querySelector('[data-pd-lyrics]');
+    if (!panel) return;
+    const full = mode === 'full';
+    panel.classList.toggle('full', full);
+    document.body.classList.toggle('lyrics-full', full && !panel.hidden);
+    const btn = dockEl.querySelector('[data-pd-lyrics-mode]');
+    if (btn) {
+      btn.textContent = full ? '小窗' : '右侧全屏';
+      btn.title = full ? '切换到小窗歌词' : '切换到全屏歌词';
+      btn.setAttribute('aria-label', btn.title);
+      btn.setAttribute('aria-pressed', full ? 'true' : 'false');
+    }
+  }
+
+  function toggleDockLyricsMode() {
+    if (!dockEl) return;
+    const panel = dockEl.querySelector('[data-pd-lyrics]');
+    if (!panel || panel.hidden) return;
+    setDockLyricsMode(panel.classList.contains('full') ? 'small' : 'full');
+  }
+
+  function toggleDockLyrics(force) {
+    if (!dockEl) return;
+    const box = dockEl.querySelector('[data-pd-lyrics]');
+    if (!box) return;
+    const open = force === undefined ? box.hidden : !!force;
+    box.hidden = !open;
+    if (open) setDockLyricsMode(box.classList.contains('full') ? 'full' : 'small');
+    else document.body.classList.remove('lyrics-full');
+    const btn = dockEl.querySelector('[data-pd-lyrics-toggle]');
+    if (btn) btn.classList.toggle('active', open);
+    if (open) renderDockLyrics(dockEl._st);
+    else if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } lyricInst = null; }
+  }
+
+  const LRC_CREDIT_LABELS = new Set([
+    '演唱', '作词', '作曲', '原唱', '音乐总监', '音响总监', '音乐设计', '制作人', '改编编曲', '编曲',
+    '混音', '母带', '录音', '和音', '和声', '吉他', '贝斯', '鼓', '键盘', '手碟', 'PGM', '长号',
+    '萨克斯', '小号', '弦乐', '中国鼓', 'Program', 'OP', 'SP', '监制', '出品', '发行', '统筹',
+    '企划', '封面', '人声', '合声', '制作助理', '艺人统筹', '宣传', '文案', 'MV', '导演', '剪辑',
+    '摄影', '美术', '造型', '化妆', '发型', '舞蹈', '编舞', '乐队队长',
+  ]);
+
+  function lrcCreditText(text) {
+    const m = String(text || '').match(/^([^:：]{1,24})\s*[:：]/);
+    if (!m) return false;
+    const label = m[1].split(/[\/／]/)[0].trim().replace(/\d+$/, '');
+    return LRC_CREDIT_LABELS.has(label);
+  }
+
+  function lrcTime(line) {
+    const m = String(line || '').match(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/);
+    if (!m) return null;
+    const frac = m[3] ? Number(`0.${m[3].padEnd(3, '0').slice(0, 3)}`) : 0;
+    return Number(m[1]) * 60 + Number(m[2]) + frac;
+  }
+
+  function cleanLrc(raw) {
+    const lines = String(raw || '').replace(/\r/g, '').split('\n');
+    const kept = [];
+    for (const line of lines) {
+      const m = line.match(/^((?:\[[^\]]+\])+)\s*(.*)$/);
+      if (m && lrcCreditText(m[2])) continue;
+      if (line.trim()) kept.push(line.trimEnd());
+    }
+    if (!kept.length) return raw;
+    const first = kept.map(lrcTime).find((v) => v != null);
+    if (first != null && first > 0.5 && !/纯音乐/.test(kept.join('\n'))) {
+      kept.unshift('[00:00.00]♪ 前奏');
+    }
+    return kept.join('\n');
+  }
+
+  function parseLrcEntries(raw) {
+    const out = [];
+    for (const line of String(raw || '').replace(/\r/g, '').split('\n')) {
+      const m = line.match(/^((?:\[[^\]]+\])+)\s*(.*)$/);
+      if (!m) continue;
+      const text = m[2].trim();
+      if (!text) continue;
+      const times = [...m[1].matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)]
+        .map((x) => Number(x[1]) * 60 + Number(x[2]) + (x[3] ? Number(`0.${x[3].padEnd(3, '0').slice(0, 3)}`) : 0));
+      for (const time of times) out.push({ time, text });
+    }
+    return out;
+  }
+
+  function buildBilingualLines(lrc, tlrc) {
+    const originals = parseLrcEntries(lrc).filter((e) => !lrcCreditText(e.text) && !/纯音乐/.test(e.text));
+    const translations = parseLrcEntries(tlrc).filter((e) => !lrcCreditText(e.text) && !/纯音乐/.test(e.text));
+    if (!originals.length || !translations.length) return [];
+    return originals.map((o) => {
+      let best = null;
+      let diff = 1.2;
+      for (const t of translations) {
+        const d = Math.abs(t.time - o.time);
+        if (d <= diff) { diff = d; best = t; }
+      }
+      return {
+        time: o.time,
+        text: o.text,
+        trans: best && best.text !== o.text ? best.text : '',
+      };
+    });
+  }
+
+  function renderBilingualLyrics(box, lines, st) {
+    box.classList.add('bilingual');
+    box.innerHTML = lines.map((line, i) => `
+      <div class="lyric" data-time="${line.time.toFixed(3)}" data-index="${i}">
+        <span class="lyric-orig">${esc(line.text)}</span>
+        ${line.trans ? `<span class="lyric-trans">${esc(line.trans)}</span>` : ''}
+      </div>`).join('');
+    const nodes = [...box.querySelectorAll('.lyric')];
+    let active = -1;
+    const sync = () => {
+      const cur = Number(st.audio.currentTime) || 0;
+      let idx = -1;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (lines[i].time <= cur + 0.05) idx = i;
+        else break;
+      }
+      if (idx === active) return;
+      active = idx;
+      nodes.forEach((node, i) => {
+        node.classList.toggle('active', i === idx);
+        node.classList.toggle('passed', i < idx);
+      });
+      const node = nodes[idx] || nodes[0];
+      if (node) {
+        const top = node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2;
+        box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    };
+    nodes.forEach((node, i) => {
+      node.onclick = () => {
+        st.audio.currentTime = lines[i].time;
+        sync();
+      };
+    });
+    sync();
+    const timer = setInterval(sync, 120);
+    lyricInst = { pause() { clearInterval(timer); } };
+  }
+
+  async function fetchLyricText(url, kind) {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error(String(res.status));
+    const raw = await res.text();
+    if (/^\s*\{/.test(raw)) {
+      try {
+        const data = JSON.parse(raw);
+        return String((kind === 'tlrc' ? data?.tlyric?.lyric : data?.lrc?.lyric) || '');
+      } catch (_) { return raw; }
+    }
+    return raw;
+  }
+
+  async function renderDockLyrics(st) {
+    if (!dockEl || !st || dockEl._st !== st) return;
+    const oldBox = dockEl.querySelector('[data-pd-lyrics-box]');
+    if (!oldBox) return;
+    // 每次换一个干净的容器，避免上一首 Lyrica 实例继续写入
+    const box = oldBox.cloneNode(false);
+    oldBox.replaceWith(box);
+    if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } }
+    lyricInst = null;
+    const empty = dockEl.querySelector('[data-pd-lyrics-empty]');
+    if (empty) { empty.hidden = true; empty.textContent = '暂无歌词'; }
+    const seq = ++lyricSeq;
+    const t = st.tracks[st.index] || st.tracks[0] || {};
+    let lrc = String(t.lrc || '').trim();
+    let tlrc = String(t.tlrc || '').trim();
+    if (!lrc) {
+      if (empty) { empty.textContent = '暂无歌词'; empty.hidden = false; }
+      return;
+    }
+    if (/^https?:\/\//i.test(lrc)) {
+      try {
+        lrc = await fetchLyricText(lrc, 'lrc');
+      } catch (_) {
+        if (seq === lyricSeq && empty) { empty.textContent = '歌词加载失败'; empty.hidden = false; }
+        return;
+      }
+    }
+    if (seq !== lyricSeq) return;
+    if (tlrc && /^https?:\/\//i.test(tlrc)) {
+      try { tlrc = await fetchLyricText(tlrc, 'tlrc'); } catch (_) { tlrc = ''; }
+      if (seq !== lyricSeq) return;
+    }
+    lrc = cleanLrc(lrc);
+    const rows = lrc
+      .replace(/\[[^\]]*\]/g, '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const real = rows.filter((text) => !/^(作词|作曲|编曲|制作人|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|弦乐|OP|SP)\s*[:：]/i.test(text)
+      && !/纯音乐/.test(text));
+    if (!real.length) {
+      if (empty) { empty.textContent = '纯音乐，请欣赏'; empty.hidden = false; }
+      return;
+    }
+    const bilingualLines = tlrc ? buildBilingualLines(lrc, tlrc) : [];
+    if (bilingualLines.some((line) => line.trans)) {
+      renderBilingualLyrics(box, bilingualLines, st);
+      return;
+    }
+    if (!window.Lyrica) { box.textContent = lrc; return; }
+    try {
+      lyricInst = new window.Lyrica(lrc, {
+        type: 'sync',
+        audioElement: st.audio,
+        containerElement: box,
+        animations: { type: 'scroll', autoScroll: true, wheelScroll: true, touchScroll: true, changeOnclick: true, activeLineAlignment: 'center' },
+      });
+      // Lyrica 只在 play / seeked 时启动同步；如果打开歌词时已经在播，补发一次
+      if (!st.audio.paused) {
+        try { st.audio.dispatchEvent(new Event('play')); } catch (_) { /* ignore */ }
+      }
+    } catch (_) {
+      box.textContent = lrc;
+    }
+  }
+
+  function bindPlayers(root) {
+    root.querySelectorAll('[data-player]').forEach((el) => {
+      const card = el.closest('.card');
+      const key = card?.dataset.id || 'player';
+      const tracks = [...el.querySelectorAll('[data-pl-track]')].map((li) => ({
+        url: li.dataset.url,
+        name: li.dataset.name,
+        artist: li.dataset.artist,
+        cover: li.dataset.cover,
+        lrc: li.dataset.lrc,
+        tlrc: li.dataset.tlrc,
+      }));
+      if (!tracks.length) return;
+
+      let st = players.get(key);
+      const same = st && st.tracks.length === tracks.length && st.tracks.every((t, i) => t.url === tracks[i].url);
+      if (!same) {
+        if (st) st.audio.pause();
+        st = { tracks, index: 0, audio: new Audio(), el: null, bound: false, playing: false };
+        st.audio.preload = 'metadata';
+        st.audio.volume = 0.85;
+        players.set(key, st);
+        loadTrack(st, 0, false);
+      }
+      st.key = key;
+      st.el = el;
+      bindPlayerUi(st, el);
+      registerDock(st);
+      syncPlayer(st);
+    });
+  }
+
+  function loadTrack(st, index, autoplay) {
+    if (!st.tracks.length) return;
+    const i = ((index % st.tracks.length) + st.tracks.length) % st.tracks.length;
+    st.index = i;
+    const t = st.tracks[i];
+    st.audio.src = t.url;
+    syncPlayer(st);
+    syncProgress(st);
+    if (dockEl && dockEl._st === st && !dockEl.querySelector('[data-pd-lyrics]').hidden) renderDockLyrics(st);
+    if (autoplay) {
+      st.audio.play().catch(() => showPlayerHint(st, '浏览器拦截了自动播放，点一下播放键'));
+    }
+  }
+
+  function togglePlayer(st) {
+    if (st.audio.paused) {
+      if (!st.audio.src) loadTrack(st, st.index, false);
+      st.audio.play().catch(() => showPlayerHint(st, '这个地址可能被版权或防盗链拦住了'));
+    } else {
+      st.audio.pause();
+    }
+  }
+
+  function showPlayerHint(st, msg) {
+    const box = st.el?.querySelector('[data-pl-artist]');
+    if (box) box.textContent = msg;
+  }
+
+  function syncPlayer(st) {
+    const el = st.el;
+    if (!el || !st.tracks.length) return;
+    const t = st.tracks[st.index] || st.tracks[0];
+    const name = el.querySelector('[data-pl-name]');
+    const artist = el.querySelector('[data-pl-artist]');
+    const btn = el.querySelector('[data-pl-toggle]');
+    if (name) name.textContent = t.name || '未知曲目';
+    if (artist) artist.textContent = t.artist || '';
+    const art = el.querySelector('.pl-art');
+    if (art && t.cover) {
+      let img = art.querySelector('img');
+      if (!img) {
+        art.innerHTML = '<img data-pl-cover alt="" loading="lazy" referrerpolicy="no-referrer">';
+        img = art.querySelector('img');
+      }
+      if (img.getAttribute('src') !== t.cover) img.src = t.cover;
+    }
+    if (btn) {
+      const playing = !st.audio.paused;
+      btn.textContent = playing ? '⏸' : '▶';
+      btn.title = playing ? '暂停' : '播放';
+    }
+    el.querySelectorAll('[data-pl-track]').forEach((li) => {
+      li.classList.toggle('active', Number(li.dataset.plTrack) === st.index);
+    });
+    syncDock(st);
+  }
+
+  function syncProgress(st) {
+    const el = st.el;
+    if (!el) return;
+    const dur = Number(st.audio.duration) || 0;
+    const cur = Number(st.audio.currentTime) || 0;
+    const fill = el.querySelector('[data-pl-fill]');
+    const curEl = el.querySelector('[data-pl-cur]');
+    const durEl = el.querySelector('[data-pl-dur]');
+    if (fill) fill.style.width = `${dur ? Math.min(100, (cur / dur) * 100) : 0}%`;
+    if (curEl) curEl.textContent = fmtClock(cur);
+    if (durEl) durEl.textContent = dur ? fmtClock(dur) : '--:--';
+    syncDockProgress(st);
+  }
+
+  function bindPlayerUi(st, el) {
+    const audio = st.audio;
+    if (!st.bound) {
+      audio.addEventListener('timeupdate', () => syncProgress(st));
+      audio.addEventListener('loadedmetadata', () => { syncProgress(st); syncPlayer(st); });
+      audio.addEventListener('play', () => syncPlayer(st));
+      audio.addEventListener('pause', () => syncPlayer(st));
+      audio.addEventListener('ended', () => loadTrack(st, st.index + 1, true));
+      audio.addEventListener('error', () => showPlayerHint(st, '音频加载失败，可能被版权或防盗链拦住'));
+      st.bound = true;
+    }
+    const on = (sel, fn) => {
+      const node = el.querySelector(sel);
+      if (node) node.onclick = fn;
+    };
+    on('[data-pl-toggle]', () => { activateDock(st); togglePlayer(st); });
+    on('[data-pl-prev]', () => { activateDock(st); loadTrack(st, st.index - 1, true); });
+    on('[data-pl-next]', () => { activateDock(st); loadTrack(st, st.index + 1, true); });
+    const seek = el.querySelector('[data-pl-seek]');
+    if (seek) {
+      seek.onclick = (e) => {
+        const r = seek.getBoundingClientRect();
+        if (!r.width || !audio.duration) return;
+        audio.currentTime = clamp((e.clientX - r.left) / r.width, 0, 1) * audio.duration;
+        syncProgress(st);
+      };
+    }
+    el.querySelectorAll('[data-pl-track]').forEach((li) => {
+      const go = () => { activateDock(st); loadTrack(st, Number(li.dataset.plTrack), true); };
+      li.onclick = go;
+      li.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+    });
+  }
+
+  // =========================================================
+  // 设置面板
+  // =========================================================
+  function setNavActive(name) {
+    $$('.rail-item').forEach((b) => b.classList.toggle('active', b.dataset.nav === name));
+    requestAnimationFrame(syncRailIndicators);
+  }
+
+  function openEditor() {
+    state.editing = true;
+    document.body.classList.add('editing');
+    const ed = $('#editor');
+    ed.classList.add('open');
+    ed.setAttribute('aria-hidden', 'false');
+    $('#editBtn').classList.add('active');
+    syncEditorFields();
+    renderWidgetList();
+    loadCss();
+    updateGridCols();
+    const cur = $('.tab.active');
+    setNavActive(cur ? cur.dataset.tab : 'widgets');
+  }
+
+  function closeEditor() {
+    state.editing = false;
+    document.body.classList.remove('editing');
+    const ed = $('#editor');
+    ed.classList.remove('open');
+    ed.setAttribute('aria-hidden', 'true');
+    $('#editBtn').classList.remove('active');
+    setNavActive('overview');
+    updateGridCols();
+  }
+
+  function syncEditorFields() {
+    const c = state.config;
+    if (!c) return;
+    $('#cfgTitle').value = c.title || '';
+    $('#cfgSubtitle').value = c.subtitle || '';
+    $('#cfgTheme').value = c.theme || 'auto';
+    $('#cfgFont').value = c.font || 'sans';
+    $('#cfgFontCustom').value = c.fontCustom || '';
+    $('#fontCustomField').hidden = (c.font || 'sans') !== 'custom';
+    $('#cfgFontSize').value = c.fontSize || 14;
+    $('#fontSizeVal').textContent = c.fontSize || 14;
+    const accent = validHex(c.accent) ? c.accent : (document.documentElement.dataset.theme === 'dark' ? '#f5f5f5' : '#171717');
+    $('#cfgAccent').value = accent;
+    $('#cfgAccentText').value = validHex(c.accent) || '';
+    renderSkinGrid();
+    $('#cfgMotion').value = ['full', 'subtle', 'off'].includes(c.motion) ? c.motion : 'full';
+    $('#cfgColumns').value = c.columns || 4;
+    $('#colsVal').textContent = c.columns || 4;
+  }
+
+  function switchTab(name) {
+    $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+    $$('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === name));
+    if (name === 'plugins') renderPluginCatalog();
+    if (state.editing) setNavActive(name);
+    requestAnimationFrame(syncTabIndicators);
+  }
+
+  async function ensureStore() {
+    if (state.storeLoaded) return;
+    state.storeLoaded = true;
+    try {
+      const res = await fetch('./plugins/store.json', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.plugins)) {
+        state.store = data.plugins.filter((p) => p && p.name && p.url);
+        state.storeMeta = data;
+      }
+    } catch (_) { /* 没有商店就用内置列表 */ }
+  }
+
+  function pluginKey(url) {
+    try {
+      const u = new URL(String(url || ''), location.href);
+      return `${u.origin}${u.pathname}`;
+    } catch (_) {
+      return String(url || '').split(/[?#]/)[0];
+    }
+  }
+
+  function pluginVersionOf(entry) {
+    return String(entry?.version || '1.0.0');
+  }
+
+  function versionedPluginUrl(url, version) {
+    const raw = String(url || '').trim();
+    if (!raw || !version) return raw;
+    return `${raw}${raw.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}`;
+  }
+
+  function installedPluginWidgets(entry) {
+    if (!entry || !state.config) return [];
+    const key = pluginKey(entry.url);
+    return (state.config.widgets || []).filter((w) => w.type === 'jsplugin' && pluginKey(w.options?.pluginUrl) === key);
+  }
+
+  async function renderPluginCatalog() {
+    const wrap = $('#pluginCatalog');
+    if (!wrap) return;
+    await ensureStore();
+    const list = state.store?.length ? state.store : BUILTIN_PLUGINS;
+    state.pluginList = list;
+    const meta = state.storeMeta || {};
+    const workerOk = typeof Worker !== 'undefined';
+    const installedTotal = list.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
+    wrap.innerHTML = `
+      <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
+        <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
+        <span>${workerOk ? 'Web Worker 可用，插件默认在独立线程执行' : '当前浏览器不支持 Worker，插件会退到主线程'}</span>
+      </div>
+      <div class="plugin-store-bar">
+        <span>官方插件列表 · ${list.length} 个${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
+        <span class="plugin-store-links">
+          ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
+          <a href="./plugins/store.json" target="_blank" rel="noopener noreferrer">store.json</a>
+        </span>
+      </div>
+      <div class="plugin-grid">
+        ${list.map((p, i) => {
+          const installed = installedPluginWidgets(p);
+          const version = pluginVersionOf(p);
+          const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+          const action = stale ? 'data-update-plugin' : 'data-add-plugin';
+          const label = stale ? '更新' : installed.length ? '再添加' : '安装';
+          const official = p.official !== false;
+          return `
+          <div class="plugin-card${installed.length ? ' installed' : ''}">
+            <div class="plugin-card-top">
+              <span class="plugin-ico">${esc(p.icon)}</span>
+              <strong>${esc(p.name)}</strong>
+              <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
+              <span class="plugin-ver">v${esc(version)}</span>
+            </div>
+            <p>${esc(p.description)}</p>
+            <div class="plugin-card-meta"><span>${esc(p.author || 'go-homepage')}</span><span>${esc(p.engine || 'js')}</span></div>
+            <div class="plugin-actions">
+              <button class="btn tiny" ${action}="${i}" type="button">${label}</button>
+              ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${i}" type="button">移除</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages</span></div>
+      <div class="css-block">
+        <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
+        <p class="css-hint">插件导出 <code>run(ctx)</code>，返回 <code>{ view, values, series, rows, items, text }</code>。默认在 Worker 执行；插件不要操作 DOM。官方列表只收录经过检查的插件。</p>
+      </div>`;
+  }
+
+  async function installPlugin(index) {
+    const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
+    if (!entry || !state.config) return;
+    const installed = installedPluginWidgets(entry);
+    const version = pluginVersionOf(entry);
+    const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+    if (stale) {
+      installed.forEach((w) => {
+        w.options.pluginUrl = versionedPluginUrl(entry.url, version);
+        w.options.pluginVersion = version;
+      });
+      await saveConfig({ silent: true });
+      renderAll();
+      await renderPluginCatalog();
+      toast(`已更新插件：${entry.name} v${version}`);
+      return;
+    }
+    await addBuiltinPlugin(index);
+  }
+
+  async function removeInstalledPlugin(index) {
+    const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
+    if (!entry || !state.config) return;
+    const matches = installedPluginWidgets(entry);
+    if (!matches.length) return;
+    if (!window.confirm(`移除「${entry.name}」的 ${matches.length} 个卡片？`)) return;
+    const ids = new Set(matches.map((w) => w.id));
+    state.config.widgets = state.config.widgets.filter((w) => !ids.has(w.id));
+    await saveConfig({ silent: true });
+    renderAll();
+    await renderPluginCatalog();
+    toast(`已移除插件：${entry.name}`);
+  }
+
+  async function addBuiltinPlugin(index) {
+    const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
+    if (!entry || !state.config) return;
+    const id = uniqueId('jsplugin');
+    state.config.widgets.push({
+      id,
+      type: 'jsplugin',
+      title: entry.name,
+      size: entry.size || 'medium',
+      options: {
+        pluginUrl: versionedPluginUrl(entry.url, entry.version),
+        pluginVersion: entry.version || '1.0.0',
+        runtime: 'worker',
+        timeout: 8000,
+        refresh: 60,
+        ...(entry.options || {}),
+      },
+    });
+    await saveConfig({ silent: true });
+    renderAll();
+    await renderPluginCatalog();
+    toast(`已安装插件：${entry.name}`);
+  }
+
+  function sizeOptions(cur) {
+    return SIZES.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('');
+  }
+
+  function sizeLabel(v) {
+    return (SIZES.find(([k]) => k === v) || [v, v])[1];
+  }
+
+  function renderWidgetList() {
+    const list = $('#widgetList');
+    if (!list) return;
+    const widgets = state.config?.widgets || [];
+    if (!widgets.length) {
+      list.innerHTML = '<p class="empty">还没有组件，点击下方按钮添加。</p>';
+      return;
+    }
+    list.innerHTML = widgets
+      .map((w, i) => {
+        const preset = presetOf(w.type);
+        return `
+          <div class="w-row" draggable="true" data-id="${esc(w.id)}" style="--row-i:${i}">
+            <span class="w-grip" title="拖动排序">⋮⋮</span>
+            <div class="w-info">
+              <div class="w-title">${esc(w.title || w.id)}</div>
+              <div class="w-type">${esc(preset?.name || w.type)}</div>
+            </div>
+            <select class="w-size" data-size="${esc(w.id)}" title="尺寸">
+              ${sizeOptions(w.size || 'medium')}
+            </select>
+            <button class="mini-btn" data-edit="${esc(w.id)}" title="编辑">✎</button>
+            <button class="mini-btn" data-del="${esc(w.id)}" title="删除">✕</button>
+          </div>`;
+      })
+      .join('');
+  }
+
+  // ---------- 拖动排序 ----------
+  function bindWidgetList() {
+    const list = $('#widgetList');
+    if (!list) return;
+
+    list.addEventListener('click', (e) => {
+      const edit = e.target.closest('[data-edit]');
+      if (edit) { openEditModal(edit.dataset.edit); return; }
+      const del = e.target.closest('[data-del]');
+      if (del) { removeWidget(del.dataset.del); return; }
+    });
+
+    list.addEventListener('change', (e) => {
+      const sel = e.target.closest('[data-size]');
+      if (!sel) return;
+      const w = (state.config.widgets || []).find((x) => x.id === sel.dataset.size);
+      if (!w) return;
+      w.size = sel.value;
+      const d = defaultRect(w, state.cols);
+      w.w = d.w; w.h = d.h;
+      delete w.x; delete w.y;
+      const card = $(`.card[data-id="${cssEscape(w.id)}"]`);
+      if (card) card.className = `card size-${w.size}`;
+      updateGridCols();
+      renderWidgetList();
+      persistSoon();
+    });
+
+    list.addEventListener('dragstart', (e) => {
+      const row = e.target.closest('.w-row');
+      if (!row) return;
+      state.dragId = row.dataset.id;
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', state.dragId); } catch (_) { /* ignore */ }
+    });
+
+    list.addEventListener('dragover', (e) => {
+      if (!state.dragId) return;
+      e.preventDefault();
+      const row = e.target.closest('.w-row');
+      if (!row || row.dataset.id === state.dragId) return;
+      const dragRow = $(`.w-row[data-id="${cssEscape(state.dragId)}"]`, list);
+      if (!dragRow) return;
+      const rect = row.getBoundingClientRect();
+      const before = e.clientY < rect.top + rect.height / 2;
+      const parent = row.parentNode;
+      if (before) parent.insertBefore(dragRow, row);
+      else parent.insertBefore(dragRow, row.nextSibling);
+    });
+
+    list.addEventListener('dragend', () => {
+      if (!state.dragId) return;
+      const order = $$('.w-row', list).map((r) => r.dataset.id);
+      const map = new Map((state.config.widgets || []).map((w) => [w.id, w]));
+      state.config.widgets = order.map((id) => map.get(id)).filter(Boolean);
+      const grid = $('#grid');
+      for (const w of state.config.widgets) {
+        const card = $(`.card[data-id="${cssEscape(w.id)}"]`, grid);
+        if (card) grid.appendChild(card);
+      }
+      $$('.w-row', list).forEach((r) => r.classList.remove('dragging'));
+      state.dragId = null;
+      renderWidgetList();
+      persistSoon();
+    });
+  }
+
+  async function removeWidget(id) {
+    const w = (state.config.widgets || []).find((x) => x.id === id);
+    if (!w) return;
+    if (!window.confirm(`删除组件「${w.title || w.id}」？`)) return;
+    state.config.widgets = state.config.widgets.filter((x) => x.id !== id);
+    const pl = players.get(id);
+    if (pl) { pl.audio.pause(); dropDock(pl); players.delete(id); }
+    // 先保存再重绘，避免新配置还没落盘就去拉组件数据导致 404
+    await saveConfig({ silent: true });
+    renderAll();
+  }
+
+  // ---------- 弹窗 ----------
+  function showModal() {
+    const m = $('#modal');
+    m.hidden = false;
+  }
+
+  // ---------- 网易云扫码登录（需要自建 NeteaseCloudMusicApi） ----------
+  function stopNcmLogin() {
+    if (ncmPoll) { clearInterval(ncmPoll); ncmPoll = null; }
+  }
+
+  async function fetchJsonLoose(url, timeout = 8000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
+    try {
+      const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal });
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); }
+      catch (_) { throw new Error(`接口返回的不是 JSON（HTTP ${res.status}）`); }
+      if (!res.ok) throw new Error((data && (data.message || data.msg)) || `HTTP ${res.status}`);
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function ncmCandidates() {
+    const out = [];
+    const add = (url) => {
+      const u = String(url || '').trim().replace(/\/+$/, '');
+      if (u && !out.includes(u)) out.push(u);
+    };
+    const host = location.hostname;
+    add('http://127.0.0.1:3000');
+    add('http://localhost:3000');
+    if (host && host !== '127.0.0.1' && host !== 'localhost' && !host.endsWith('.github.io') && !host.endsWith('.pages.dev')) {
+      add(`${location.protocol === 'https:' ? 'https:' : 'http:'}//${host}:3000`);
+    }
+    return out;
+  }
+
+  async function detectNcmApi() {
+    for (const base of ncmCandidates()) {
+      try {
+        const data = await fetchJsonLoose(`${base}/login/qr/key?timestamp=${Date.now()}`, 2500);
+        const key = (data && ((data.data && data.data.unikey) || data.unikey)) || '';
+        if (key) return base;
+      } catch (_) { /* 继续试下一个 */ }
+    }
+    return '';
+  }
+
+  async function detectNcmFromButton(btn) {
+    const wrap = btn.closest('.ncm-login');
+    const body = $('#modalBody');
+    const apiInput = body && body.querySelector('[data-field="api"]');
+    const line = wrap && wrap.querySelector('[data-ncm-detect-status]');
+    btn.disabled = true;
+    if (line) line.textContent = '正在检测 127.0.0.1:3000 / localhost:3000…';
+    const api = await detectNcmApi();
+    if (api && apiInput) {
+      apiInput.value = api;
+      apiInput.dispatchEvent(new Event('input', { bubbles: true }));
+      if (line) line.textContent = `已发现 ${api}，现在可以扫码登录`;
+      toast('已发现本机网易云 API');
+    } else if (line) {
+      line.textContent = '没有发现。请先启动 NeteaseCloudMusicApi；HTTPS 页面需要 HTTPS 接口地址。';
+    }
+    btn.disabled = false;
+  }
+
+  async function startNcmLogin(btn) {
+    stopNcmLogin();
+    const body = $('#modalBody');
+    const apiInput = body && body.querySelector('[data-field="api"]');
+    const cookieInput = body && body.querySelector('[data-field="cookie"]');
+    const playlistInput = body && body.querySelector('[data-field="playlist"]');
+    const adapterInput = body && body.querySelector('[data-field="adapter"]');
+    const wrap = btn.closest('.ncm-login');
+    const box = wrap && wrap.querySelector('[data-ncm-box]');
+    let api = String(apiInput?.value || '').trim().replace(/\/+$/, '');
+    if (!box) return;
+    const status = (text) => {
+      box.innerHTML = `<div class="ncm-status">${esc(text)}</div>`;
+    };
+    btn.disabled = true;
+    if (!api || /meting/i.test(api)) {
+      status('正在查找本机 NeteaseCloudMusicApi…');
+      api = await detectNcmApi();
+      if (!api) {
+        const httpsHint = location.protocol === 'https:'
+          ? '当前页面是 HTTPS，浏览器会拦截 http://127.0.0.1:3000；请用 Go 版同源地址，或给 NCM API 配 HTTPS 反向代理。'
+          : '先运行 docker run -d -p 3000:3000 binaryify/netease_cloud_music_api，再点扫码；也可以手动填写接口地址。';
+        status(`没有发现本机 NCM API。${httpsHint}`);
+        btn.disabled = false;
+        return;
+      }
+      if (apiInput) {
+        apiInput.value = api;
+        apiInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    status('正在获取二维码…');
+    try {
+      const keyData = await fetchJsonLoose(`${api}/login/qr/key?timestamp=${Date.now()}`, 8000);
+      const key = (keyData.data && keyData.data.unikey) || keyData.unikey;
+      if (!key) throw new Error('接口没有返回二维码 key');
+      const qrData = await fetchJsonLoose(`${api}/login/qr/create?key=${encodeURIComponent(key)}&qrimg=true&timestamp=${Date.now()}`, 8000);
+      const qrimg = (qrData.data && qrData.data.qrimg) || qrData.qrimg;
+      if (!qrimg) throw new Error('接口没有返回二维码图片');
+      box.innerHTML = `<div class="ncm-qr"><img src="${esc(qrimg)}" alt="网易云音乐登录二维码"></div><div class="ncm-status" data-ncm-status>请用网易云音乐 App 扫码</div>`;
+      let busy = false;
+      ncmPoll = setInterval(async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const check = await fetchJsonLoose(`${api}/login/qr/check?key=${encodeURIComponent(key)}&timestamp=${Date.now()}`, 8000);
+          const code = Number(check.code);
+          const line = box.querySelector('[data-ncm-status]');
+          if (code === 802 && line) line.textContent = '已扫码，请在手机上确认';
+          if (code === 800) { stopNcmLogin(); if (line) line.textContent = '二维码已过期，请重新点击扫码'; btn.disabled = false; }
+          if (code === 803) {
+            stopNcmLogin();
+            btn.disabled = false;
+            const cookie = String(check.cookie || '');
+            if (cookieInput && cookie) cookieInput.value = cookie;
+            if (adapterInput) adapterInput.value = 'ncm';
+            let msg = cookie ? '登录成功，Cookie 已填入' : '登录成功，但没有拿到 Cookie';
+            try {
+              const ck = `cookie=${encodeURIComponent(cookie)}`;
+              const acc = await fetchJsonLoose(`${api}/user/account?${ck}`, 8000);
+              const uid = (acc.profile && acc.profile.userId) || (acc.account && acc.account.id);
+              if (uid) {
+                const list = await fetchJsonLoose(`${api}/user/playlist?uid=${encodeURIComponent(uid)}&limit=1000&${ck}`, 8000);
+                const arr = (list && list.playlist) || [];
+                const liked = arr.find((p) => Number(p.specialType) === 5) || arr[0];
+                if (liked && playlistInput) {
+                  playlistInput.value = String(liked.id || '');
+                  msg += `，已自动绑定「${liked.name || '我的歌单'}」`;
+                }
+              }
+            } catch (_) { msg += '；自动绑定失败，可手动填歌单 ID'; }
+            if (box) box.innerHTML = `<div class="ncm-status ok">${esc(msg)}。点击保存生效。</div>`;
+          }
+        } catch (err) {
+          const line = box.querySelector('[data-ncm-status]');
+          if (line) line.textContent = `检查登录状态失败：${err.message || err}`;
+        } finally { busy = false; }
+      }, 2000);
+    } catch (err) {
+      btn.disabled = false;
+      status(`获取二维码失败：${err.message || err}（检查接口地址和 CORS）`);
+    }
+  }
+
+  function closeModal() {
+    stopNcmLogin();
+    const m = $('#modal');
+    m.hidden = true;
+    state.modal = null;
+  }
+
+  function openAddModal() {
+    state.modal = { mode: 'add', step: 1 };
+    $('#modalTitle').textContent = '添加组件';
+    $('#modalBody').innerHTML = `
+      <div class="preset-grid">
+        ${state.presets.map((p) => `
+          <button class="preset" data-type="${esc(p.type)}">
+            <strong>${esc(p.name)}</strong>
+            <span>${esc(p.description || '')}</span>
+          </button>`).join('')}
+      </div>`;
+    $('#modalOk').style.display = 'none';
+    showModal();
+  }
+
+  function openEditModal(id) {
+    const w = (state.config.widgets || []).find((x) => x.id === id);
+    if (!w) return;
+    const preset = presetOf(w.type);
+    if (!preset) { toast('未找到该组件类型', 'err'); return; }
+    state.modal = { mode: 'edit', step: 2, preset, id };
+    renderWidgetForm(preset, w);
+    showModal();
+  }
+
+  function renderWidgetForm(preset, existing) {
+    const opts = { ...(preset.defaultOptions || {}), ...((existing && existing.options) || {}) };
+    const html = `
+      <label class="field"><span>标题</span><input id="fTitle" type="text" value="${esc(existing?.title || preset.defaultTitle || preset.name)}"></label>
+      <label class="field"><span>尺寸</span><select id="fSize">${sizeOptions(existing?.size || preset.defaultSize || 'medium')}</select></label>
+      ${(preset.fields || []).map((f) => renderField(f, opts[f.key])).join('')}
+      ${preset.settingsHtml ? `<div class="plugin-settings-html">${preset.settingsHtml}</div>` : ''}
+      <div id="pluginSettingsSlot"></div>
+    `;
+    $('#modalBody').innerHTML = html;
+    $('#modalTitle').textContent = existing ? '编辑组件' : `添加 · ${preset.name}`;
+    $('#modalOk').textContent = existing ? '保存' : '添加';
+    $('#modalOk').style.display = '';
+    if (preset.type === 'jsplugin') hydratePluginSettings(opts);
+  }
+
+  // 插件自己声明的设置项：从插件模块读取 settings / settingsHtml，渲染进同一个表单
+  async function hydratePluginSettings(opts = {}) {
+    const slot = $('#pluginSettingsSlot');
+    if (!slot) return;
+    const code = String(opts.pluginCode || '').trim();
+    const raw = String(opts.pluginUrl || '').trim();
+    if (!code && !raw) return;
+    let url = '';
+    let blob = '';
+    if (code) {
+      blob = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      url = blob;
+    } else {
+      url = /^(https?:|data:|blob:)/i.test(raw) ? raw : new URL(raw, location.href).href;
+    }
+    try {
+      const mod = await import(url);
+      const plugin = mod.default || mod.plugin || mod;
+      const fields = Array.isArray(plugin?.settings) ? plugin.settings : (Array.isArray(plugin?.meta?.settings) ? plugin.meta.settings : []);
+      const custom = plugin?.settingsHtml || plugin?.meta?.settingsHtml || '';
+      if (!fields.length && !custom) return;
+      slot.innerHTML = `
+        <div class="plugin-settings">
+          <div class="plugin-settings-head">插件设置</div>
+          ${fields.map((f) => renderField(f, opts[f.key] ?? f.default)).join('')}
+          ${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}
+        </div>`;
+    } catch (err) {
+      slot.innerHTML = `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">插件还没法加载，先保存地址或脚本内容再回来（${esc(err.message || '加载失败')}）</p></div>`;
+    } finally {
+      if (blob) setTimeout(() => URL.revokeObjectURL(blob), 1500);
+    }
+  }
+
+  function renderField(f, value) {
+    const v = value ?? f.default ?? '';
+    const hint = f.hint ? `<em class="hint">${esc(f.hint)}</em>` : '';
+    switch (f.type) {
+      case 'textarea': {
+        const raw = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+        return `<label class="field"><span>${esc(f.label)}${hint}</span><textarea data-field="${esc(f.key)}" spellcheck="false">${esc(raw)}</textarea></label>`;
+      }
+      case 'select':
+        return `<label class="field"><span>${esc(f.label)}</span><select data-field="${esc(f.key)}">${(f.options || []).map((o) => `
+          <option value="${esc(o.value)}" ${String(v) === String(o.value) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`;
+      case 'switch':
+        return `<label class="field switch-field"><span>${esc(f.label)}${hint}</span><input type="checkbox" data-field="${esc(f.key)}" ${v ? 'checked' : ''}></label>`;
+      case 'list':
+        return `<div class="field"><span>${esc(f.label)}${hint}</span>${renderListEditor(f, v)}</div>`;
+      default:
+        return `<label class="field"><span>${esc(f.label)}${hint}</span><input data-field="${esc(f.key)}" type="${f.secret ? 'password' : (f.type === 'number' ? 'number' : 'text')}" step="any" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></label>`;
+    }
+  }
+
+  function listGrid(cols) {
+    return `grid-template-columns:${cols.map(() => 'minmax(0,1fr)').join(' ')} 22px;`;
+  }
+
+  function renderListEditor(field, value) {
+    const rows = Array.isArray(value) ? value : [];
+    const cols = field.columns || [];
+    return `
+      <div class="list-editor" data-list="${esc(field.key)}">
+        <div class="list-head" style="${listGrid(cols)}">
+          ${cols.map((c) => `<span>${esc(c.label)}</span>`).join('')}<span></span>
+        </div>
+        ${rows.map((row) => `
+          <div class="list-row" style="${listGrid(cols)}">
+            ${cols.map((c) => `<input data-col="${esc(c.key)}" value="${esc(row?.[c.key] ?? '')}" placeholder="${esc(c.placeholder || '')}">`).join('')}
+            <button type="button" class="list-del" data-del-row>✕</button>
+          </div>`).join('')}
+        <button type="button" class="list-add" data-add-row>＋ 添加一行</button>
+      </div>`;
+  }
+
+  function addListRow(editor) {
+    const key = editor.dataset.list;
+    const preset = state.modal?.preset;
+    const field = (preset?.fields || []).find((f) => f.key === key);
+    const cols = field?.columns || [];
+    const row = document.createElement('div');
+    row.className = 'list-row';
+    row.style.cssText = listGrid(cols);
+    row.innerHTML = cols
+      .map((c) => `<input data-col="${esc(c.key)}" placeholder="${esc(c.placeholder || '')}">`)
+      .join('') + '<button type="button" class="list-del" data-del-row>✕</button>';
+    const addBtn = editor.querySelector('[data-add-row]');
+    editor.insertBefore(row, addBtn);
+  }
+
+  function collectForm() {
+    const preset = state.modal.preset;
+    const opts = {};
+    $$('[data-field]', $('#modalBody')).forEach((el) => {
+      const key = el.dataset.field;
+      if (el.type === 'checkbox') opts[key] = el.checked;
+      else if (el.type === 'number') opts[key] = el.value === '' ? '' : Number(el.value);
+      else opts[key] = el.value;
+    });
+    $$('.list-editor', $('#modalBody')).forEach((ed) => {
+      const key = ed.dataset.list;
+      const rows = $$('.list-row', ed)
+        .map((row) => {
+          const obj = {};
+          $$('[data-col]', row).forEach((inp) => { obj[inp.dataset.col] = inp.value.trim(); });
+          return obj;
+        })
+        .filter((r) => Object.values(r).some((x) => x !== ''));
+      opts[key] = rows;
+    });
+    return {
+      title: $('#fTitle').value.trim() || preset.defaultTitle || preset.name,
+      size: $('#fSize').value,
+      options: opts,
+    };
+  }
+
+  async function submitModal() {
+    const m = state.modal;
+    if (!m || m.step !== 2) return;
+    const { title, size, options } = collectForm();
+    if (m.mode === 'add') {
+      const id = uniqueId(m.preset.type);
+      state.config.widgets.push({ id, type: m.preset.type, title, size, options });
+    } else {
+      const w = state.config.widgets.find((x) => x.id === m.id);
+      if (w) {
+        w.title = title;
+        w.size = size;
+        w.options = options;
+      }
+    }
+    closeModal();
+    // 先落盘再重绘，避免组件还没保存就去拉数据导致 404
+    await saveConfig({ silent: true });
+    renderAll();
+  }
+
+  function uniqueId(type) {
+    const rand = Math.random().toString(36).slice(2, 6);
+    let id = `${type}-${rand}`;
+    let i = 1;
+    const exists = () => (state.config.widgets || []).some((w) => w.id === id);
+    while (exists()) {
+      i += 1;
+      id = `${type}-${rand}${i}`;
+    }
+    return id;
+  }
+
+  // =========================================================
+  // 保存
+  // =========================================================
+  async function saveConfig(opts = {}) {
+    try {
+      persistConfig();
+      applyConfig();
+      if (!opts.silent) toast('设置已保存到浏览器');
+    } catch (err) {
+      toast(`保存失败：${err.message}`, 'err');
+    }
+  }
+
+  const persistSoon = debounce(() => saveConfig({ silent: true }), 700);
+
+  // =========================================================
+  // 自定义 CSS
+  // =========================================================
+  function applySavedCss() {
+    const css = loadSavedCss();
+    let el = $('#customCssInline');
+    if (!css) {
+      if (el) el.textContent = '';
+      return;
+    }
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'customCssInline';
+      document.head.appendChild(el);
+    }
+    el.textContent = css;
+  }
+
+  async function loadCss() {
+    if (state.cssLoaded) return;
+    try {
+      $('#cssInput').value = loadSavedCss();
+      state.cssLoaded = true;
+    } catch (err) {
+      toast('读取自定义 CSS 失败', 'err');
+    }
+  }
+
+  function applyCssPreview() {
+    let el = $('#customCssInline');
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'customCssInline';
+      document.head.appendChild(el);
+    }
+    el.textContent = $('#cssInput').value;
+    toast('已应用预览（尚未保存）');
+  }
+
+  async function exportConfig() {
+    try {
+      const cfg = state.config;
+      const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date();
+      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      a.href = url;
+      a.download = `homepage-config-${stamp}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('配置已导出');
+    } catch (err) {
+      toast(`导出失败：${err.message}`, 'err');
+    }
+  }
+
+  async function importConfig(file) {
+    if (!file) return;
+    try {
+      const cfg = JSON.parse(await file.text());
+      if (!cfg || !Array.isArray(cfg.widgets)) throw new Error('不是有效的 homepage 配置');
+      state.config = normalizeConfig(cfg);
+      persistConfig();
+      toast('配置已导入，正在刷新');
+      setTimeout(() => location.reload(), 600);
+    } catch (err) {
+      toast(`导入失败：${err.message}`, 'err');
+    }
+  }
+
+  async function saveCss() {
+    const css = $('#cssInput').value;
+    try {
+      persistCss(css);
+      state.cssLoaded = true;
+      applySavedCss();
+      toast('CSS 已保存到浏览器');
+    } catch (err) {
+      toast(`CSS 保存失败：${err.message}`, 'err');
+    }
+  }
+
+  async function saveAll() {
+    await saveConfig();
+    await saveCss();
+  }
+
+  // =========================================================
+  // 全局事件
+  // =========================================================
+  function bindGlobal() {
+    // 搜索
+    const form = $('#searchForm');
+    form.addEventListener('submit', doSearch);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) {
+        e.preventDefault();
+        $('#searchInput').focus();
+      }
+      if (e.key === 'Escape') {
+        if (closeCtxMenu()) return;
+        if (!$('#modal').hidden) closeModal();
+        else if (state.editing) closeEditor();
+      }
+    });
+
+    // 顶栏
+    $('#themeBtn').addEventListener('click', () => {
+      const order = ['auto', 'dark', 'light'];
+      const cur = state.config?.theme || 'auto';
+      state.config.theme = order[(order.indexOf(cur) + 1) % order.length];
+      applyTheme();
+      syncEditorFields();
+      persistSoon();
+    });
+    $('#editBtn').addEventListener('click', () => {
+      if (state.editing) closeEditor();
+      else openEditor();
+    });
+
+    // 设置面板
+    $('#editorClose').addEventListener('click', closeEditor);
+    $('#addWidgetBtn').addEventListener('click', openAddModal);
+    const addJsPluginBtn = $('#addJsPluginBtn');
+    if (addJsPluginBtn) {
+      addJsPluginBtn.addEventListener('click', () => {
+        const preset = presetOf('jsplugin');
+        if (!preset) return;
+        state.modal = { mode: 'add', step: 2, preset };
+        renderWidgetForm(preset, null);
+        showModal();
+      });
+    }
+
+    $$('.tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+    });
+
+    bindWidgetList();
+    bindWindowInteractions();
+    bindContextMenus();
+
+    const pluginCatalog = $('#pluginCatalog');
+    if (pluginCatalog) {
+      pluginCatalog.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-add-plugin]');
+        if (btn) { installPlugin(Number(btn.dataset.addPlugin)); return; }
+        const updateBtn = e.target.closest('[data-update-plugin]');
+        if (updateBtn) { installPlugin(Number(updateBtn.dataset.updatePlugin)); return; }
+        const removeBtn = e.target.closest('[data-remove-plugin]');
+        if (removeBtn) { removeInstalledPlugin(Number(removeBtn.dataset.removePlugin)); return; }
+      });
+    }
+
+    // 插件地址/脚本变了就重新拉一次插件声明的设置项
+    document.addEventListener('change', (e) => {
+      const field = e.target?.dataset?.field;
+      if (field !== 'pluginUrl' && field !== 'pluginCode') return;
+      if (state.modal?.preset?.type !== 'jsplugin') return;
+      try { hydratePluginSettings(collectForm()); } catch (_) { /* 表单还没就绪 */ }
+    });
+
+    // 侧栏导航
+    $$('.rail-item').forEach((item) => {
+      item.addEventListener('click', () => {
+        const nav = item.dataset.nav;
+        if (nav === 'overview') { closeEditor(); return; }
+        if (!state.editing) openEditor();
+        switchTab(nav === 'style' ? 'style' : nav === 'plugins' ? 'plugins' : 'widgets');
+        updateGridCols();
+      });
+    });
+
+    // 外观设置
+    $('#cfgTitle').addEventListener('input', (e) => {
+      state.config.title = e.target.value;
+      const tbName = $('#tbName');
+      if (tbName) tbName.textContent = e.target.value || 'go-homepage';
+      document.title = e.target.value || '主页';
+    });
+    $('#cfgSubtitle').addEventListener('input', (e) => {
+      state.config.subtitle = e.target.value;
+      tick();
+    });
+    $('#cfgTheme').addEventListener('change', (e) => {
+      state.config.theme = e.target.value;
+      applyTheme();
+      syncEditorFields();
+      persistSoon();
+    });
+
+    $('#skinGrid').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-skin]');
+      if (!btn) return;
+      state.config.skin = btn.dataset.skin;
+      applySkin();
+      renderSkinGrid();
+      persistSoon();
+    });
+
+    $('#cfgMotion').addEventListener('change', (e) => {
+      state.config.motion = e.target.value;
+      applyMotion();
+      persistSoon();
+    });
+    $('#cfgFont').addEventListener('change', (e) => {
+      state.config.font = e.target.value;
+      $('#fontCustomField').hidden = e.target.value !== 'custom';
+      if (e.target.value === 'custom' && !validFontStack(state.config.fontCustom)) {
+        state.config.fontCustom = '"LXGW WenKai", "Noto Serif SC", serif';
+        $('#cfgFontCustom').value = state.config.fontCustom;
+      }
+      applyFont();
+      persistSoon();
+      if (e.target.value === 'custom') $('#cfgFontCustom').focus();
+    });
+    $('#cfgFontCustom').addEventListener('input', (e) => {
+      state.config.fontCustom = e.target.value.trim();
+      applyFont();
+      if (state.config.fontCustom === '' || validFontStack(state.config.fontCustom)) persistSoon();
+    });
+    $('#cfgFontReset').addEventListener('click', () => {
+      state.config.font = 'sans';
+      state.config.fontCustom = '';
+      state.config.fontSize = 14;
+      syncEditorFields();
+      applyFont();
+      persistSoon();
+      toast('已恢复默认字体');
+    });
+    $('#cfgFontSize').addEventListener('input', (e) => {
+      state.config.fontSize = Number(e.target.value);
+      $('#fontSizeVal').textContent = e.target.value;
+      applyFont();
+      persistSoon();
+    });
+    $('#cfgAccent').addEventListener('input', (e) => {
+      state.config.accent = e.target.value;
+      $('#cfgAccentText').value = e.target.value;
+      applyAccent(e.target.value);
+    });
+    $('#cfgAccentText').addEventListener('input', (e) => {
+      const v = e.target.value.trim();
+      if (validHex(v)) {
+        state.config.accent = v;
+        $('#cfgAccent').value = v;
+        applyAccent(v);
+      } else if (v === '') {
+        state.config.accent = '';
+        applyAccent('');
+      }
+    });
+    $('#cfgAccentReset').addEventListener('click', () => {
+      state.config.accent = '';
+      $('#cfgAccentText').value = '';
+      applyAccent('');
+      syncEditorFields();
+    });
+    $('#cfgColumns').addEventListener('input', (e) => {
+      state.config.columns = Number(e.target.value);
+      $('#colsVal').textContent = e.target.value;
+      updateGridCols();
+    });
+
+    // CSS
+    $('#cssApplyBtn').addEventListener('click', applyCssPreview);
+    $('#cfgExportBtn').addEventListener('click', exportConfig);
+    $('#cfgImportBtn').addEventListener('click', () => $('#cfgImportFile').click());
+    $('#cfgImportFile').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      await importConfig(file);
+    });
+    $('#cssSaveBtn').addEventListener('click', saveCss);
+    $('#saveAllBtn').addEventListener('click', saveAll);
+
+    // 弹窗
+    $('#modalClose').addEventListener('click', closeModal);
+    $('#modalCancel').addEventListener('click', closeModal);
+    $('#modalOk').addEventListener('click', submitModal);
+    $('#modal').addEventListener('click', (e) => {
+      if (e.target.closest('[data-close]')) closeModal();
+    });
+
+    // 弹窗内部：选择组件 / 列表增删
+    $('#modalBody').addEventListener('click', (e) => {
+      const ncmBtn = e.target.closest('[data-ncm-login]');
+      if (ncmBtn) { startNcmLogin(ncmBtn); return; }
+      const detectBtn = e.target.closest('[data-ncm-detect]');
+      if (detectBtn) { detectNcmFromButton(detectBtn); return; }
+      const presetBtn = e.target.closest('.preset');
+      if (presetBtn) {
+        const preset = presetOf(presetBtn.dataset.type);
+        if (!preset) return;
+        state.modal = { mode: 'add', step: 2, preset };
+        renderWidgetForm(preset, null);
+        return;
+      }
+      if (e.target.closest('[data-add-row]')) {
+        addListRow(e.target.closest('.list-editor'));
+        return;
+      }
+      const del = e.target.closest('[data-del-row]');
+      if (del) {
+        const row = del.closest('.list-row');
+        if (row) row.remove();
+      }
+    });
+  }
+
+  function doSearch(e) {
+    e.preventDefault();
+    const input = $('#searchInput');
+    const q = input.value.trim();
+    if (!q) return;
+    if (/^https?:\/\//i.test(q)) { window.location.href = q; return; }
+    if (!/\s/.test(q) && /^[\w.-]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(q)) {
+      window.location.href = `https://${q}`;
+      return;
+    }
+    const key = $('#searchEngine').value;
+    const engines = state.config?.search?.engines || [];
+    const engine = engines.find((x) => x.key === key) || engines[0];
+    if (!engine) return;
+    window.location.href = engine.url.replace('{q}', encodeURIComponent(q));
+  }
+
+  // =========================================================
+  // 启动
+  // =========================================================
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+

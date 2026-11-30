@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>go-homepage</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23161616'/%3E%3Ctext x='50' y='66' font-family='monospace' font-size='48' font-weight='700' text-anchor='middle' fill='%23f5f5f5'%3E%E2%9D%AF%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./css/style.css?v=20261130j">
+  <link id="customCss" rel="stylesheet" href="data:text/css,,">
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="tb-left">
+      <span class="tb-logo" aria-hidden="true">❯</span>
+      <span class="tb-name" id="tbName">go-homepage</span>
+      <span class="tb-crumb">~/static</span>
+    </div>
+    <div class="tb-right">
+      <span class="chip chip-ok" id="onlineChip"><i class="dot ok"></i>直连</span>
+      <button id="themeBtn" class="tb-btn icon" title="切换主题" aria-label="切换主题">◐</button>
+      <button id="editBtn" class="tb-btn" title="打开设置">设置</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="rail" aria-label="导航">
+      <div class="rail-section">
+        <div class="rail-label">工作区</div>
+        <button class="rail-item active" data-nav="overview">
+          <span class="rail-ico" aria-hidden="true">▤</span><span>概览</span>
+        </button>
+        <button class="rail-item" data-nav="widgets">
+          <span class="rail-ico" aria-hidden="true">▦</span><span>组件</span>
+          <span class="rail-count" id="railWidgetCount">0</span>
+        </button>
+        <button class="rail-item" data-nav="plugins">
+          <span class="rail-ico" aria-hidden="true">⌘</span><span>插件</span>
+        </button>
+        <button class="rail-item" data-nav="style">
+          <span class="rail-ico" aria-hidden="true">◧</span><span>外观</span>
+        </button>
+      </div>
+
+      <div class="rail-section rail-meta">
+        <div class="rail-label">会话</div>
+        <div class="rail-kv"><span>主题</span><span id="railTheme" class="mono">dark</span></div>
+        <div class="rail-kv"><span>列数</span><span id="railCols" class="mono">4</span></div>
+        <div class="rail-kv"><span>版本</span><span id="railVersion" class="mono">—</span></div>
+      </div>
+
+      <div class="rail-foot">
+        <span class="mono" id="railClock">--:--</span>
+        <span class="rail-foot-dot">·</span>
+        <span class="mono" id="railTz">local</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="hero">
+        <div class="clock">
+          <div class="clock-time">
+            <span id="clockTime">--:--</span><span class="clock-sec" id="clockSec">--</span>
+          </div>
+          <div class="clock-meta">
+            <span id="clockDate"></span>
+            <span class="clock-sep">/</span>
+            <span id="clockGreeting"></span>
+          </div>
+        </div>
+
+        <form class="search" id="searchForm" autocomplete="off" role="search">
+          <span class="search-prefix" aria-hidden="true">⌕</span>
+          <input id="searchInput" type="text" placeholder="搜索，或输入网址" aria-label="搜索">
+          <span class="kbd">/</span>
+          <select id="searchEngine" class="search-engine" aria-label="搜索引擎"></select>
+          <button class="search-go" type="submit">搜索</button>
+        </form>
+      </section>
+
+      <section class="grid" id="grid"></section>
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <div class="sb-left">
+      <span class="sb-item"><i class="dot ok"></i><span id="sbWidgets">0 个组件</span></span>
+      <span class="sb-sep">|</span>
+      <span id="sbRefresh">浏览器直连 · JS 插件</span>
+    </div>
+    <div class="sb-right">
+      <span class="mono" id="sbUpdated">—</span>
+      <span class="sb-sep">|</span>
+      <span class="mono" id="sbVersion">v-static</span>
+    </div>
+  </footer>
+</div>
+
+<!-- 设置面板 -->
+<aside class="editor" id="editor" aria-hidden="true" aria-label="页面设置">
+  <div class="editor-head">
+    <div>
+      <h2>设置</h2>
+      <p>修改即时预览，保存到当前浏览器</p>
+    </div>
+    <button class="tb-btn icon" id="editorClose" aria-label="关闭">✕</button>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-tab="widgets" role="tab">组件</button>
+    <button class="tab" data-tab="plugins" role="tab">插件</button>
+    <button class="tab" data-tab="style" role="tab">外观</button>
+  </div>
+
+  <div class="editor-body">
+    <div class="tab-pane active" data-pane="widgets">
+      <div class="pane-tip">首页拖标题栏移动、拖边角缩放 · 右键编辑 / 删除 / 添加 · 列表拖动排序</div>
+      <div class="w-list" id="widgetList"></div>
+      <button class="btn block" id="addWidgetBtn">＋ 添加组件</button>
+    </div>
+
+    <div class="tab-pane" data-pane="plugins">
+      <div class="pane-tip">JS 插件 · ES module · Web Worker 优先</div>
+      <div id="pluginCatalog"></div>
+      <div class="css-block">
+        <div class="css-head">
+          <span>自定义插件</span>
+          <button class="btn tiny" id="addJsPluginBtn" type="button">＋ 新建</button>
+        </div>
+        <p class="css-hint">把插件文件放进 <code>static/plugins/</code>，再在组件编辑器里填相对地址，例如 <code>./plugins/sine.js</code>。</p>
+      </div>
+    </div>
+
+    <div class="tab-pane" data-pane="style">
+      <label class="field">
+        <span>页面标题</span>
+        <input id="cfgTitle" type="text" placeholder="我的主页">
+      </label>
+      <label class="field">
+        <span>副标题</span>
+        <input id="cfgSubtitle" type="text" placeholder="欢迎回来">
+      </label>
+      <label class="field">
+        <span>主题</span>
+        <select id="cfgTheme">
+          <option value="auto">跟随系统</option>
+          <option value="dark">深色</option>
+          <option value="light">浅色</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>字体</span>
+        <select id="cfgFont">
+          <option value="sans">系统无衬线</option>
+          <option value="serif">宋体 / 衬线</option>
+          <option value="kai">楷体 / 文楷</option>
+          <option value="mono">等宽 / 代码</option>
+          <option value="rounded">圆体</option>
+          <option value="custom">自定义</option>
+        </select>
+      </label>
+      <label class="field" id="fontCustomField" hidden>
+        <span>自定义字体栈 <em class="hint">font-family，逗号分隔</em></span>
+        <input id="cfgFontCustom" type="text" spellcheck="false" placeholder="&quot;LXGW WenKai&quot;, &quot;Noto Serif SC&quot;, serif">
+      </label>
+      <label class="field">
+        <span>基础字号 <em id="fontSizeVal">14</em></span>
+        <input id="cfgFontSize" type="range" min="12" max="18" step="1" value="14">
+      </label>
+      <div class="font-preview" aria-live="polite">
+        <div class="font-preview-main">永和九年，岁在癸丑</div>
+        <div class="font-preview-sub">AaBbCc 0123456789 · 当前字体预览</div>
+      </div>
+      <div class="font-actions">
+        <button class="btn tiny ghost" id="cfgFontReset" type="button">恢复默认字体</button>
+      </div>
+      <label class="field">
+        <span>强调色 <em class="hint">留空 = 主题品牌色</em></span>
+        <div class="accent-row">
+          <input id="cfgAccent" type="color" value="#f5f5f5" aria-label="选择强调色">
+          <input id="cfgAccentText" type="text" value="" spellcheck="false" placeholder="跟随主题">
+          <button class="btn tiny" id="cfgAccentReset" type="button">重置</button>
+        </div>
+      </label>
+      <div class="field skin-field">
+        <span>界面主题 <em class="hint">换一套配色和圆角，跟随深色 / 浅色模式</em></span>
+        <div class="skin-grid" id="skinGrid"></div>
+      </div>
+      <label class="field">
+        <span>界面动效 <em class="hint">关掉后不再有切换/拉起动画</em></span>
+        <select id="cfgMotion">
+          <option value="full">完整</option>
+          <option value="subtle">轻微（只淡入）</option>
+          <option value="off">关闭</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>每行列数 <em id="colsVal">4</em></span>
+        <input id="cfgColumns" type="range" min="2" max="8" step="1" value="4">
+      </label>
+
+      <div class="css-block">
+        <div class="css-head">
+          <span>配置备份</span>
+          <div class="css-actions">
+            <button class="btn tiny ghost" id="cfgImportBtn" type="button">导入</button>
+            <button class="btn tiny" id="cfgExportBtn" type="button">导出</button>
+            <input id="cfgImportFile" type="file" accept="application/json,.json" hidden>
+          </div>
+        </div>
+        <p class="css-hint">配置保存在当前浏览器；导出 JSON 可备份或换设备导入。</p>
+      </div>
+
+      <div class="css-block">
+        <div class="css-head">
+          <span>自定义 CSS</span>
+          <div class="css-actions">
+            <button class="btn tiny ghost" id="cssApplyBtn" type="button">预览</button>
+            <button class="btn tiny" id="cssSaveBtn" type="button">保存</button>
+          </div>
+        </div>
+        <textarea id="cssInput" spellcheck="false" placeholder="/* 覆盖默认样式 */&#10;.card { border-radius: 8px; }&#10;[data-theme=&quot;dark&quot;] { --color-card: #2b2b2b; }"></textarea>
+        <p class="css-hint">变量：--color-background / --color-card / --color-border / --color-foreground / --color-brand / --radius-xl</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="editor-foot">
+    <button class="btn primary block" id="saveAllBtn">保存到浏览器</button>
+  </div>
+</aside>
+
+<!-- 弹窗 -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-mask" data-close="1"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h3 id="modalTitle">添加组件</h3>
+      <button class="tb-btn icon" id="modalClose" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="modalCancel">取消</button>
+      <button class="btn primary" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="./vendor/lyrica.min.js?v=20261130j"></script>
+<script src="./js/app.js?v=20261130j"></script>
+</body>
+</html>
