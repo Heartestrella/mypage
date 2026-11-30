@@ -121,6 +121,7 @@
     storeMeta: null,
     wallpaperHost: null,
     bgVideoUrl: '',
+    bgVideoWarned: '',
     hostRefreshTimer: 0,
     library: null,
     idleTimer: 0,
@@ -438,6 +439,7 @@
     componentOpacity: 1,
     idleFade: true,
     idleSeconds: 60,
+    taskbarInset: 0,
     background: {
       mode: 'theme',
       url: '',
@@ -582,6 +584,7 @@
     out.componentOpacity = clamp(Number.isFinite(Number(out.componentOpacity)) ? Number(out.componentOpacity) : 1, 0.2, 1);
     out.idleFade = out.idleFade !== false && out.idleFade !== 'false';
     out.idleSeconds = clamp(Number.isFinite(Number(out.idleSeconds)) ? Number(out.idleSeconds) : 60, 5, 3600);
+    out.taskbarInset = clamp(Number.isFinite(Number(out.taskbarInset)) ? Number(out.taskbarInset) : 0, 0, 120);
     out.background.opacity = clamp(Number.isFinite(Number(out.background.opacity)) ? Number(out.background.opacity) : 0.72, 0, 1);
     out.background.blur = clamp(Number.isFinite(Number(out.background.blur)) ? Number(out.background.blur) : 0, 0, 40);
     out.background.dim = clamp(Number.isFinite(Number(out.background.dim)) ? Number(out.background.dim) : 0.28, 0, 0.8);
@@ -1199,15 +1202,71 @@
   }
 
   // =========================================================
+  // 壁纸底部安全区：避免内容压在 Windows 任务栏下面
+  // =========================================================
+  function taskbarInsetPx() {
+    const manual = Math.round(clamp(Number(state.config?.taskbarInset) || 0, 0, 120));
+    if (manual > 0) return manual;
+    if (!isWallpaperMode()) return 0;
+    const screenInfo = window.screen || {};
+    const screenH = Number(screenInfo.height) || 0;
+    const availH = Number(screenInfo.availHeight) || 0;
+    const availTop = Number(screenInfo.availTop) || 0;
+    if (screenH > availH && availH > 0) {
+      return Math.round(clamp(screenH - availH - Math.max(0, availTop), 0, 120));
+    }
+    return 0;
+  }
+
+  function applyTaskbarInset() {
+    const manual = Math.round(clamp(Number(state.config?.taskbarInset) || 0, 0, 120));
+    const px = taskbarInsetPx();
+    document.documentElement.style.setProperty('--we-safe-bottom', `${px}px`);
+    document.documentElement.dataset.taskbarInset = String(px);
+    const value = $('#taskbarInsetVal');
+    if (value) {
+      value.textContent = manual > 0
+        ? `${manual} px`
+        : (px > 0 ? `自动 · ${px}px` : '自动');
+    }
+  }
+
+  function isUnsupportedVideoUrl(url) {
+    return /\.(mp4|m4v|mov|avi|mkv|wmv)(?:[?#]|$)/i.test(String(url || ''));
+  }
+
+  function bindBackgroundVideoEvents() {
+    const video = $('#pageBgVideo');
+    if (!video || video.dataset.errorBound === '1') return;
+    video.dataset.errorBound = '1';
+    video.addEventListener('loadeddata', () => {
+      state.bgVideoWarned = '';
+    });
+    video.addEventListener('error', () => {
+      if (!isWallpaperMode()) return;
+      const src = state.bgVideoUrl || video.currentSrc || '';
+      if (!src || state.bgVideoWarned === src) return;
+      state.bgVideoWarned = src;
+      toast(
+        isUnsupportedVideoUrl(src)
+          ? 'Wallpaper Engine Web 壁纸不支持 MP4/H.264，请转换为 WebM/OGV 后再试'
+          : '背景视频加载失败；Web 壁纸仅支持 WebM/OGV',
+        'err',
+      );
+    });
+  }
+
+  // =========================================================
   // 启动
   // =========================================================
   async function boot() {
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.12-static';
+      state.version = '0.12.1-static';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
+      bindBackgroundVideoEvents();
       applyConfig();
       renderAll();
       startClock();
@@ -1219,7 +1278,10 @@
         openEditor();
         switchTab('style');
       }
-      window.addEventListener('resize', debounce(updateGridCols, 120));
+      window.addEventListener('resize', debounce(() => {
+        updateGridCols();
+        applyTaskbarInset();
+      }, 120));
       window.addEventListener('visibilitychange', onVisibility);
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
@@ -1266,6 +1328,7 @@
     renderRailPages();
     renderPageChrome();
     applyBackground();
+    applyTaskbarInset();
     refreshStatus(true);
   }
 
@@ -1685,6 +1748,7 @@
 
   function applyWallpaperHost(detail) {
     state.wallpaperHost = detail || null;
+    applyTaskbarInset();
     applyComponentOpacity();
     applyBackground();
     renderAbout();
@@ -3728,6 +3792,9 @@
     const railCheck = $('#cfgRailCollapsed');
     if (railCheck) railCheck.checked = Boolean(c.ui?.sidebarCollapsed);
     syncIdleControls();
+    const taskbarInset = $('#cfgTaskbarInset');
+    if (taskbarInset) taskbarInset.value = String(clamp(Number(c.taskbarInset) || 0, 0, 120));
+    applyTaskbarInset();
     const effectiveOpacity = componentOpacityValue();
     const uiOpacity = $('#cfgUiOpacity');
     if (uiOpacity) uiOpacity.value = String(effectiveOpacity);
@@ -4658,6 +4725,14 @@
         resetIdleTimer();
       });
       idleSecondsInput.addEventListener('change', persistSoon);
+    }
+    const taskbarInsetInput = $('#cfgTaskbarInset');
+    if (taskbarInsetInput) {
+      taskbarInsetInput.addEventListener('input', (e) => {
+        state.config.taskbarInset = clamp(Number(e.target.value) || 0, 0, 120);
+        applyTaskbarInset();
+      });
+      taskbarInsetInput.addEventListener('change', persistSoon);
     }
     $('#cfgFont').addEventListener('change', (e) => {
       state.config.font = e.target.value;

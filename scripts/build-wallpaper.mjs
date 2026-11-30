@@ -59,7 +59,9 @@ function writeInstallGuide() {
 - 右键壁纸 → 属性可设置背景类型、背景文件、背景地址、背景不透明度、模糊和暗色遮罩。
 -「全局组件不透明度」和「背景不透明度」是分开的两个滑块：前者只改卡片/Dock/媒体卡/状态条底色，后者只改图片或视频背景。
 -「待机隐藏」可设置等待时间；超时后只保留背景，单击任意处恢复。
-- Web 壁纸的视频背景只保证 WebM / OGV / OGG；MP4 等格式请用图片，或让壁纸库回退到封面图。
+-「任务栏安全区」默认自动读取 Windows 任务栏高度；侧栏、Dock、状态条、播放条、Toast 和设置窗会停在任务栏上方。自动值不合适时可在 外观 → 任务栏安全区 手动调 0–120px。
+- Web 壁纸的视频背景只保证 WebM / OGV / OGG；MP4、MOV、MKV 等格式不能直接播放（文件选择器也可能直接过滤掉）。可先用 ffmpeg 转成 WebM：
+  ffmpeg -i input.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -c:a libopus output.webm
 
 四、壁纸库快速选择（需要 companion）
 1. 保持 companion 运行，复制它打印的带 token 地址。
@@ -72,8 +74,9 @@ function writeInstallGuide() {
 - 系统媒体：歌名、艺术家、专辑、封面、主色、播放状态、进度。
 - 音频可视化：128 个频段（左 0-63，右 64-127）。
 - 主机数据：FPS、媒体、音频、视口来自 Wallpaper API，不经过 Go 后端。
-- 鼠标/键盘：Web 壁纸的输入受 Wallpaper Engine 桌面层级限制；需要交互时先把桌面图标隐藏，
-  或在 Wallpaper Engine 设置里给「隐藏桌面图标」分配热键。
+- 鼠标/键盘：Web 壁纸的输入受 Wallpaper Engine 桌面层级限制；需要交互时先隐藏桌面图标：
+  右键系统托盘的 Wallpaper Engine 图标 →「隐藏桌面图标」，或执行 wallpaper64.exe -control hideIcons。
+  Wallpaper Engine 设置页没有给这个动作绑定热键；需要热键可给上面的命令建 Windows 快捷方式并在属性里设置。
 
 六、重要限制
 - 不要把这个包发布到 Steam Workshop；project.json 已设 visibility=private。

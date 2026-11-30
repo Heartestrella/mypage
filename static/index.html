@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark light">
   <title>go-homepage</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23161616'/%3E%3Ctext x='50' y='66' font-family='monospace' font-size='48' font-weight='700' text-anchor='middle' fill='%23f5f5f5'%3E%E2%9D%AF%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./css/style.css?v=20261130o">
+  <link rel="stylesheet" href="./css/style.css?v=20261130p">
   <link id="customCss" rel="stylesheet" href="data:text/css,,">
 </head>
 <body>
@@ -241,6 +241,20 @@
       </div>
 
       <div class="css-block">
+        <div class="css-head"><span>任务栏安全区</span><span class="hint">壁纸模式</span></div>
+        <label class="field">
+          <span>底部留白 <em id="taskbarInsetVal">自动</em></span>
+          <input id="cfgTaskbarInset" type="range" min="0" max="120" step="1" value="0">
+        </label>
+        <p class="css-hint">0 = 自动读取 Windows 任务栏高度；侧栏、Dock、状态条和设置窗会停在任务栏上方。自动值不合适时可手动拖动。</p>
+      </div>
+
+      <div class="css-block">
+        <div class="css-head"><span>桌面图标 / 交互</span><span class="hint">Wallpaper Engine</span></div>
+        <p class="css-hint">隐藏桌面图标不在这个设置页里：右键系统托盘的 Wallpaper Engine 图标 →「隐藏桌面图标」；或运行 <code>wallpaper64.exe -control hideIcons</code>。需要热键时，给这个命令建一个快捷方式，在快捷方式属性里设置快捷键即可。</p>
+      </div>
+
+      <div class="css-block">
         <div class="css-head">
           <span>配置备份</span>
           <div class="css-actions">
@@ -277,9 +291,14 @@
         </select>
       </label>
       <label class="field" id="bgUrlField">
-        <span>背景地址 <em class="hint">HTTPS / file:///；Wallpaper Engine 也可在属性里选文件</em></span>
+        <span>背景地址 <em class="hint">HTTPS / file:///；视频仅 WebM / OGV</em></span>
         <input id="cfgBgUrl" type="text" spellcheck="false" placeholder="https://... 或 file:///C:/Pictures/bg.jpg">
       </label>
+      <div class="css-block">
+        <div class="css-head"><span>视频格式</span><span class="hint">Web 壁纸限制</span></div>
+        <p class="css-hint">Wallpaper Engine 的 Web 壁纸只支持 <code>.webm</code> / <code>.ogv</code> / <code>.ogg</code>；MP4、MOV、MKV 等格式不能直接播放（文件选择器也可能直接过滤掉）。可先用 ffmpeg 转成 WebM：</p>
+        <p class="css-hint"><code>ffmpeg -i input.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -c:a libopus output.webm</code></p>
+      </div>
       <div class="css-block">
         <div class="css-head"><span>Wallpaper Engine 壁纸库</span><span class="hint">companion 读取</span></div>
         <label class="field">
@@ -346,7 +365,7 @@
 
 <div class="toast-wrap" id="toastWrap"></div>
 
-<script src="./vendor/lyrica.min.js?v=20261130o"></script>
-<script src="./js/app.js?v=20261130o"></script>
+<script src="./vendor/lyrica.min.js?v=20261130p"></script>
+<script src="./js/app.js?v=20261130p"></script>
 </body>
 </html>

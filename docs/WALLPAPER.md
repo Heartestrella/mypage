@@ -31,7 +31,7 @@
 
 ### 交互性边界
 
-- **鼠标**：Web 壁纸本身可以收到页面内的 pointer/mouse 事件，但桌面图标在壁纸之上；实际点击是否落到壁纸取决于 Wallpaper Engine 的桌面层级和设置。需要稳定交互时，用 Wallpaper Engine 的“隐藏桌面图标”热键，或把交互做成 hover/鼠标移动效果。
+- **鼠标**：Web 壁纸本身可以收到页面内的 pointer/mouse 事件，但桌面图标在壁纸之上；实际点击是否落到壁纸取决于 Wallpaper Engine 的桌面层级和设置。需要稳定交互时，右键系统托盘的 Wallpaper Engine 图标 →「隐藏桌面图标」，或执行 `wallpaper64.exe -control hideIcons`；Wallpaper Engine 没有在设置页提供这个动作的热键绑定。
 - **键盘**：官方更新说明中提到，URL/Web 壁纸的键盘输入需要在隐藏桌面图标后才会发送，且属于实验性能力。不要把它当成通用快捷键系统。
 - **窗口/进程**：Web 壁纸不能启动外部程序、读注册表、枚举文件；所有系统级能力都要走本地 companion 或用户属性（文件选择器）。
 
@@ -145,7 +145,7 @@ dist/go-homepage-wallpaper-0.3.1.zip
 - `backgroundopacity`（0–1）、`backgroundblur`（0–40px）、`backgrounddim`（0–0.8）是独立背景层参数，不影响组件透明度。
 - `cardopacity` 现在对应“全局组件不透明度”：只改卡片、Dock、媒体卡和状态条的底色，不碰文字和图标；设置页也有同名滑块（`config.componentOpacity`）。壁纸属性被手动改成非默认值时以属性为准；仍为默认 0.78 时允许设置页覆盖。
 - 视频使用 `<video muted loop playsinline>`，壁纸暂停时通过 `gh-wallpaper-pause` 暂停/恢复；普通浏览器预览不会收到 Wallpaper 属性，使用设置里的默认值。
-- Web 壁纸的视频背景受 CEF 限制，只保证 WebM / OGV / OGG；MP4 等格式在设置和壁纸库中都会提示或回退到封面图。
+- Web 壁纸的视频背景受 CEF 限制，只保证 WebM / OGV / OGG；MP4、MOV、MKV 等不能直接播放（文件选择器也可能过滤掉）。设置页会给出 ffmpeg 转换提示，视频加载失败时会显示错误 toast。
 
 ### 待机隐藏
 
@@ -153,7 +153,13 @@ dist/go-homepage-wallpaper-0.3.1.zip
 - 在这段时间内没有指针、触摸、键盘、滚轮操作时，桌面壳（侧栏、卡片、Dock、状态条、媒体卡和音频可视化）会在 0.7 秒内淡出，只保留背景图片/视频和背景暗色遮罩。
 - 隐藏后**单击任意位置**恢复；键盘操作也会恢复。打开设置浮窗或弹窗时暂停计时，避免调设置时突然消失。
 - 纯前端实现，配置存 `localStorage`，不依赖 companion；视频背景在隐藏期间继续播放，音频/媒体状态不受影响。
-- Wallpaper Engine 的桌面图标仍在壁纸之上；需要点击恢复时，按之前的说明隐藏桌面图标或设置热键。
+- Wallpaper Engine 的桌面图标仍在壁纸之上；需要点击恢复时，右键托盘图标 →「隐藏桌面图标」，或执行 `wallpaper64.exe -control hideIcons`。要快捷键，可给这条命令建一个 Windows 快捷方式，再在快捷方式属性的“快捷键”里绑定。
+
+### 任务栏安全区
+
+- Windows 任务栏会盖住 Web 壁纸的底部；壁纸模式启动时会读取 `screen.availHeight` 与 `screen.availTop`，把侧栏、Dock、状态条、播放条、Toast 和设置浮窗限制在任务栏上方。
+- 自动值不合适时，可在 设置 → 外观 →「任务栏安全区」手动调整 0–120px；0 表示自动，手动值优先。
+- 背景层仍然铺满整个屏幕，只有交互内容让出任务栏区域，不会在底部留下明显的色块。
 
 ### 壁纸库快速选择
 

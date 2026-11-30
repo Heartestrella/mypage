@@ -79,10 +79,13 @@ if (process.argv.includes('--built')) {
   must(html.includes('pageBg'), 'index.html 包含背景层');
   must(html.includes('cfgUiOpacity'), 'index.html 包含全局组件不透明度');
   must(html.includes('cfgIdleFade') && html.includes('cfgIdleSeconds'), 'index.html 包含待机隐藏设置');
+  must(html.includes('cfgTaskbarInset') && html.includes('任务栏安全区'), 'index.html 包含任务栏安全区设置');
+  must(html.includes('MP4') && html.includes('WebM'), 'index.html 包含视频格式说明');
   must(html.includes('bgLibraryBtn'), 'index.html 包含壁纸库选择入口');
   const builtApp = fs.readFileSync(path.join(dir, 'js/app.js'), 'utf8');
   must(builtApp.includes('libraryGrid') && builtApp.includes('/wallpapers'), 'app.js 包含壁纸库网格与接口');
   must(builtApp.includes('idle-hidden') && builtApp.includes('idleSeconds'), 'app.js 包含待机隐藏逻辑');
+  must(builtApp.includes('applyTaskbarInset') && builtApp.includes('--we-safe-bottom'), 'app.js 包含任务栏安全区逻辑');
   const bridge = fs.readFileSync(path.join(dir, 'wallpaper-bridge.js'), 'utf8');
   must(bridge.includes('gh-wallpaper-host'), 'bridge 向页面广播 Wallpaper API 数据');
   must(bridge.includes('backgroundtype'), 'bridge 读取背景类型属性');
