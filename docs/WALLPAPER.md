@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/go-homepage-wallpaper-0.3.1.zip
+dist/go-homepage-wallpaper-0.3.3.zip
 └─ go-homepage-wallpaper/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private
@@ -109,7 +109,7 @@ dist/go-homepage-wallpaper-0.3.1.zip
 ## 已实现
 
 - `wallpaper/project.json`：Web 类型、私有可见性、用户属性、音频处理开关；新增背景类型、背景文件/地址、不透明度、模糊和遮罩属性。
-- `wallpaper/wallpaper-bridge.js`：属性映射、媒体信息、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
+- `wallpaper/wallpaper-bridge.js`：属性映射、系统媒体长条双行歌词、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
 - `wallpaper/wallpaper.css`：保留可收缩侧栏和设置浮窗，隐藏标题栏/状态栏，提供壁纸态半透明面板、背景层和 Dock 偏移。
 - `static/index.html` / `static/js/app.js` / `static/css/style.css`：桌面壳升级——可收缩侧栏、多主页面、右上角 Q 弹设置窗、页面管理、图片/视频背景、组件与背景独立透明度、壁纸库选择、关于面板。
 - `wallpaper/companion/`：Go 本地服务 + PowerShell 枚举脚本，除桌面快捷方式外还扫描 Wallpaper Engine 项目库，跨平台编译，Windows 运行。
@@ -160,6 +160,15 @@ dist/go-homepage-wallpaper-0.3.1.zip
 - Windows 任务栏会盖住 Web 壁纸的底部；壁纸模式启动时会读取 `screen.availHeight` 与 `screen.availTop`，把侧栏、Dock、状态条、播放条、Toast 和设置浮窗限制在任务栏上方。
 - 自动值不合适时，可在 设置 → 外观 →「任务栏安全区」手动调整 0–120px；0 表示自动，手动值优先。
 - 背景层仍然铺满整个屏幕，只有交互内容让出任务栏区域，不会在底部留下明显的色块。
+
+### 系统媒体长条双行歌词
+
+- 壁纸底部的系统媒体条改为长条布局：封面、曲名/歌手、当前歌词、下一句歌词和进度时间都收在同一个长条里。
+- 歌词来源是 [LRCLIB](https://lrclib.net/) 的公开 API：用 Wallpaper Engine 提供的曲名 + 歌手搜索，优先选择曲名/歌手/时长匹配且带 `syncedLyrics` 的结果；不需要 token，不经过 companion。
+- 当前句按播放进度高亮；第二行优先显示下一句，没有下一句时留空。长句在条内省略，不横向滚动。
+- 歌词请求只在曲目变化时发起，结果在内存中缓存最近 24 首；切歌会取消上一首未完成的请求。
+- 没有网络、LRCLIB 没有对应歌曲或歌曲没有同步歌词时，媒体条仍然显示曲名/歌手/进度，歌词区显示“暂无同步歌词”或加载失败提示。
+- 这是壁纸内的前端请求，不读取本地音乐库、不上传音频，也不依赖 companion；Wallpaper Engine 的 CEF 网络能力受限时需要以真机为准。
 
 ### 壁纸库快速选择
 

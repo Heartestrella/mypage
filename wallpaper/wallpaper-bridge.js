@@ -48,8 +48,18 @@
       thumbnail: '',
       state: -1,
       position: 0,
+      positionAt: 0,
       duration: 0,
       primaryColor: '',
+    },
+    lyrics: {
+      key: '',
+      lines: [],
+      status: 'idle',
+      requestSeq: 0,
+      timer: 0,
+      controller: null,
+      source: '',
     },
     shortcuts: [],
     shortcutsError: '',
@@ -118,9 +128,9 @@
     const theme = String(p.theme || 'dark');
     if (theme === 'dark' || theme === 'light') root.dataset.theme = theme;
 
-    body.classList.toggle('we-hide-hero', !isOn(p.showclock));
-    body.classList.toggle('we-hide-widgets', !isOn(p.showwidgets));
-    body.classList.toggle('we-hide-status', !isOn(p.showstatus));
+    root.classList.toggle('we-hide-hero', !isOn(p.showclock));
+    root.classList.toggle('we-hide-widgets', !isOn(p.showwidgets));
+    root.classList.toggle('we-hide-status', !isOn(p.showstatus));
 
     const accent = cssColorFromWe(p.accentcolor);
     if (accent) {
@@ -136,6 +146,7 @@
     if (visualizer) visualizer.hidden = !isOn(p.visualizer);
     const now = document.getElementById('we-nowplaying');
     if (now) now.hidden = !isOn(p.nowplaying) || !state.media.title;
+    body.classList.toggle('we-has-media', isOn(p.nowplaying) && state.media.enabled && Boolean(state.media.title));
     const dock = document.getElementById('we-dock');
     if (dock) dock.hidden = !isOn(p.shortcuts);
 
@@ -160,8 +171,14 @@
   function setupMedia() {
     if (typeof window.wallpaperRegisterMediaPropertiesListener === 'function') {
       window.wallpaperRegisterMediaPropertiesListener((event) => {
-        state.media.title = event.title || '';
-        state.media.artist = event.artist || '';
+        const nextTitle = event.title || '';
+        if (nextTitle !== state.media.title) {
+          state.media.position = 0;
+          state.media.positionAt = 0;
+          state.media.duration = 0;
+        }
+        state.media.title = nextTitle;
+        state.media.artist = event.artist || event.subTitle || '';
         state.media.album = event.albumTitle || '';
         renderNowPlaying();
       });
@@ -187,6 +204,7 @@
     if (typeof window.wallpaperRegisterMediaTimelineListener === 'function') {
       window.wallpaperRegisterMediaTimelineListener((event) => {
         state.media.position = Number(event.position) || 0;
+        state.media.positionAt = performance.now();
         state.media.duration = Number(event.duration) || 0;
         renderNowPlaying();
       });
@@ -199,17 +217,77 @@
     }
   }
 
+  const LRCLIB_SEARCH_URL = 'https://lrclib.net/api/search';
+  const LYRICS_CACHE_LIMIT = 24;
+  const lyricsCache = new Map();
+  const LRC_CREDIT_LABELS = /^(?:作词|作曲|编曲|制作人|监制|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|弦乐|OP|SP|出品|发行|统筹|企划|封面|人声|制作助理|艺人统筹|宣传|文案|导演|剪辑|摄影|美术|造型|化妆|发型|舞蹈|编舞|乐队队长)\s*[:：]/i;
+
+  function clampValue(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function normalizeLyricText(value) {
+    return String(value || '')
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\s\-_/\\·•,，.。!！?？:：;；'"“”‘’()（）\[\]【】<>《》]/g, '');
+  }
+
+  function formatClock(value) {
+    const total = Math.max(0, Math.floor(Number(value) || 0));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return `${minutes}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  function getPlaybackPosition() {
+    const m = state.media;
+    const duration = Number(m.duration) || 0;
+    let position = Number(m.position) || 0;
+    if (m.state !== 1 && !state.paused && Number.isFinite(m.positionAt) && m.positionAt > 0) {
+      position += (performance.now() - m.positionAt) / 1000;
+    }
+    return duration > 0 ? clampValue(position, 0, duration) : Math.max(0, position);
+  }
+
+  function findLyricIndex(lines, position) {
+    let index = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].time <= position + 0.06) index = i;
+      else break;
+    }
+    return index;
+  }
+
+  function setLyricLine(el, text, animate = true) {
+    if (!el) return;
+    const value = String(text || '').trim();
+    el.hidden = !value;
+    if (el.textContent === value) return;
+    el.textContent = value;
+    if (value && animate) {
+      el.classList.remove('is-line-in');
+      void el.offsetWidth;
+      el.classList.add('is-line-in');
+    }
+  }
+
   function renderNowPlaying() {
     const el = document.getElementById('we-nowplaying');
     if (!el) return;
     const m = state.media;
-    el.hidden = !isOn(state.props.nowplaying) || !m.enabled || !m.title;
+    const visible = isOn(state.props.nowplaying) && m.enabled && Boolean(m.title);
+    el.hidden = !visible;
+    body.classList.toggle('we-has-media', visible);
     const title = el.querySelector('.we-np-title');
     const artist = el.querySelector('.we-np-artist');
     const cover = el.querySelector('.we-np-cover');
     const fill = el.querySelector('.we-np-progress > i');
-    if (title) title.textContent = m.title || '正在播放';
-    if (artist) artist.textContent = [m.artist, m.album].filter(Boolean).join(' · ') || '系统媒体';
+    if (title) {
+      title.textContent = m.title || '正在播放';
+      title.title = m.title || '';
+    }
+    if (artist) artist.textContent = m.artist || m.album || '系统媒体';
     if (cover) {
       if (m.thumbnail) {
         cover.src = m.thumbnail;
@@ -220,11 +298,285 @@
       }
     }
     if (fill) {
-      const pct = m.duration > 0 ? Math.max(0, Math.min(100, (m.position / m.duration) * 100)) : 0;
+      const position = getPlaybackPosition();
+      const pct = m.duration > 0 ? Math.max(0, Math.min(100, (position / m.duration) * 100)) : 0;
       fill.style.width = `${pct}%`;
     }
-    el.classList.toggle('is-paused', m.state === 1);
+    if (visible) ensureLyricsForMedia();
+    renderLyricsPreview();
+    el.classList.toggle('is-paused', m.state === 1 || state.paused);
     emitHost();
+  }
+
+  // ---------------------------------------------------------
+  // 系统媒体歌词：LRCLIB 同步歌词 → 长条双行预览
+  // ---------------------------------------------------------
+  function ensureLyricsForMedia() {
+    const m = state.media;
+    const title = String(m.title || '').trim();
+    const artist = String(m.artist || '').trim();
+    if (!title) return;
+    const key = `${title}\u0000${artist}`;
+    if (state.lyrics.key === key) return;
+
+    const seq = state.lyrics.requestSeq + 1;
+    state.lyrics.requestSeq = seq;
+    window.clearTimeout(state.lyrics.timer);
+    if (state.lyrics.controller) {
+      try { state.lyrics.controller.abort(); } catch (_) { /* ignore */ }
+    }
+    state.lyrics.controller = null;
+    state.lyrics.key = key;
+    state.lyrics.lines = [];
+    state.lyrics.status = 'loading';
+    state.lyrics.source = '';
+
+    const cached = lyricsCache.get(lyricsCacheKey(title, artist));
+    if (cached) {
+      state.lyrics.lines = cached.lines.slice();
+      state.lyrics.status = cached.status;
+      state.lyrics.source = cached.source;
+      return;
+    }
+
+    // 等元数据稳定一点再请求，避免标题/歌手分两次到达时发出两条请求。
+    state.lyrics.timer = window.setTimeout(() => {
+      loadLyrics(seq, title, artist, Number(m.duration) || 0);
+    }, 420);
+    renderLyricsPreview();
+  }
+
+  async function loadLyrics(seq, title, artist, duration) {
+    if (seq !== state.lyrics.requestSeq) return;
+    state.lyrics.status = 'loading';
+    renderLyricsPreview();
+
+    const controller = new AbortController();
+    state.lyrics.controller = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    try {
+      const hit = await findLyrics(title, artist, duration, controller.signal);
+      if (seq !== state.lyrics.requestSeq) return;
+      if (!hit) {
+        state.lyrics.lines = [];
+        state.lyrics.status = 'none';
+        cacheLyrics(title, artist, 'none', []);
+        renderLyricsPreview();
+        return;
+      }
+      const parsed = parseSyncedLyrics(hit.syncedLyrics);
+      if (seq !== state.lyrics.requestSeq) return;
+      if (parsed.instrumental) {
+        state.lyrics.lines = [];
+        state.lyrics.status = 'instrumental';
+        cacheLyrics(title, artist, 'instrumental', []);
+      } else if (!parsed.lines.length) {
+        state.lyrics.lines = [];
+        state.lyrics.status = 'none';
+        cacheLyrics(title, artist, 'none', []);
+      } else {
+        state.lyrics.lines = parsed.lines;
+        state.lyrics.source = 'LRCLIB';
+        state.lyrics.status = 'ready';
+        cacheLyrics(title, artist, 'ready', parsed.lines);
+      }
+      renderLyricsPreview();
+    } catch (err) {
+      if (seq !== state.lyrics.requestSeq) return;
+      state.lyrics.lines = [];
+      state.lyrics.status = 'error';
+      renderLyricsPreview();
+    } finally {
+      window.clearTimeout(timeout);
+      if (state.lyrics.controller === controller) state.lyrics.controller = null;
+    }
+  }
+
+  async function findLyrics(title, artist, duration, signal) {
+    const queries = [];
+    const seen = new Set();
+    const addQuery = (queryTitle, queryArtist) => {
+      const cleanTitle = String(queryTitle || '').trim();
+      const cleanArtist = String(queryArtist || '').trim();
+      if (!cleanTitle) return;
+      const key = `${cleanTitle.toLowerCase()}\u0000${cleanArtist.toLowerCase()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      queries.push({ title: cleanTitle, artist: cleanArtist });
+    };
+
+    addQuery(title, artist);
+    if (artist) addQuery(title, '');
+    const stripped = String(title || '').replace(/\s*[\(\[（【].*?[\)\]）】]\s*/g, ' ').trim();
+    if (stripped && stripped !== title) {
+      addQuery(stripped, artist);
+      if (artist) addQuery(stripped, '');
+    }
+
+    let best = null;
+    let bestScore = -Infinity;
+    let hadResponse = false;
+    let lastError = null;
+    for (const query of queries) {
+      const url = new URL(LRCLIB_SEARCH_URL);
+      url.searchParams.set('track_name', query.title);
+      if (query.artist) url.searchParams.set('artist_name', query.artist);
+      let results;
+      try {
+        results = await fetchLyricsJson(url.toString(), signal);
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        lastError = err;
+        continue;
+      }
+      hadResponse = true;
+      if (!Array.isArray(results)) continue;
+      for (const item of results) {
+        if (!item || !item.syncedLyrics) continue;
+        const score = scoreLyricCandidate(item, title, artist, duration);
+        if (score > bestScore) {
+          best = item;
+          bestScore = score;
+        }
+      }
+      if (best && bestScore >= 165) break;
+    }
+    if (!best && !hadResponse && lastError) throw lastError;
+    return bestScore > 30 ? best : null;
+  }
+
+  function scoreLyricCandidate(candidate, title, artist, duration) {
+    const targetTitle = normalizeLyricText(title);
+    const candidateTitle = normalizeLyricText(candidate.trackName || candidate.name);
+    if (!targetTitle || !candidateTitle) return -Infinity;
+
+    let score = 0;
+    if (candidateTitle === targetTitle) score += 120;
+    else if (candidateTitle.includes(targetTitle) || targetTitle.includes(candidateTitle)) score += 45;
+    else score -= 60;
+
+    if (artist) {
+      const targetArtist = normalizeLyricText(artist);
+      const candidateArtist = normalizeLyricText(candidate.artistName);
+      if (candidateArtist && candidateArtist === targetArtist) score += 80;
+      else if (candidateArtist && (candidateArtist.includes(targetArtist) || targetArtist.includes(candidateArtist))) score += 30;
+      else score -= 15;
+    }
+
+    if (duration > 0 && Number(candidate.duration) > 0) {
+      const diff = Math.abs(Number(candidate.duration) - duration);
+      if (diff <= 2) score += 50;
+      else if (diff <= 6) score += 20;
+      else if (diff > 20) score -= 20;
+    }
+    if (candidate.instrumental) score -= 30;
+    if (candidate.syncedLyrics) score += 10;
+    return score;
+  }
+
+  async function fetchLyricsJson(url, signal) {
+    const res = await fetch(url, { mode: 'cors', cache: 'no-store', signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  function lyricsCacheKey(title, artist) {
+    return `${normalizeLyricText(title)}\u0000${normalizeLyricText(artist)}`;
+  }
+
+  function cacheLyrics(title, artist, status, lines) {
+    const key = lyricsCacheKey(title, artist);
+    if (!key) return;
+    lyricsCache.set(key, { status, lines: lines.slice(), source: status === 'ready' ? 'LRCLIB' : '' });
+    while (lyricsCache.size > LYRICS_CACHE_LIMIT) {
+      const oldest = lyricsCache.keys().next().value;
+      if (oldest === undefined) break;
+      lyricsCache.delete(oldest);
+    }
+  }
+
+  function parseSyncedLyrics(raw) {
+    const source = String(raw || '').replace(/\r/g, '');
+    const offsetMatch = source.match(/\[offset:([+-]?\d+)\]/i);
+    const offset = offsetMatch ? Number(offsetMatch[1]) / 1000 : 0;
+    const entries = [];
+
+    for (const line of source.split('\n')) {
+      const stamps = [...line.matchAll(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
+      if (!stamps.length) continue;
+      const text = line.replace(/\[[^\]]*\]/g, '').trim();
+      if (!text || LRC_CREDIT_LABELS.test(text)) continue;
+      for (const stamp of stamps) {
+        const fraction = stamp[3] ? Number(`0.${stamp[3].padEnd(3, '0').slice(0, 3)}`) : 0;
+        const time = Number(stamp[1]) * 60 + Number(stamp[2]) + fraction + offset;
+        entries.push({ time: Math.max(0, time), text });
+      }
+    }
+
+    if (/纯音乐|instrumental/i.test(source) && !entries.length) {
+      return { lines: [], instrumental: true };
+    }
+    if (!entries.length) return { lines: [], instrumental: false };
+
+    entries.sort((a, b) => a.time - b.time || a.text.localeCompare(b.text));
+    const seen = new Set();
+    const lines = [];
+    for (const entry of entries) {
+      if (/纯音乐/i.test(entry.text)) return { lines: [], instrumental: true };
+      const key = `${entry.time.toFixed(2)}\u0000${entry.text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lines.push(entry);
+    }
+    return { lines, instrumental: false };
+  }
+
+  function renderLyricsPreview() {
+    const el = document.getElementById('we-nowplaying');
+    if (!el) return;
+    const currentEl = el.querySelector('.we-np-current');
+    const nextEl = el.querySelector('.we-np-next');
+    const elapsedEl = el.querySelector('.we-np-elapsed');
+    const durationEl = el.querySelector('.we-np-duration');
+    const fill = el.querySelector('.we-np-progress > i');
+    if (!currentEl || !nextEl) return;
+
+    const m = state.media;
+    const lyrics = state.lyrics;
+    let current = '';
+    let next = '';
+
+    if (lyrics.status === 'ready' && lyrics.lines.length) {
+      const index = findLyricIndex(lyrics.lines, getPlaybackPosition());
+      if (index < 0) {
+        current = '♪ 前奏';
+        next = lyrics.lines[0]?.text || '';
+      } else {
+        current = lyrics.lines[index]?.text || '';
+        next = lyrics.lines[index + 1]?.text || '';
+      }
+    } else if (lyrics.status === 'loading' || lyrics.status === 'idle') {
+      current = '正在匹配歌词…';
+      next = m.artist ? `${m.artist} · LRCLIB` : 'LRCLIB';
+    } else if (lyrics.status === 'instrumental') {
+      current = '纯音乐，请欣赏';
+      next = '';
+    } else if (lyrics.status === 'error') {
+      current = '歌词加载失败';
+      next = '请检查网络后重试';
+    } else if (m.title) {
+      current = '暂无同步歌词';
+      next = 'LRCLIB 未找到逐行歌词';
+    }
+
+    setLyricLine(currentEl, current);
+    setLyricLine(nextEl, next, false);
+    const position = getPlaybackPosition();
+    if (elapsedEl) elapsedEl.textContent = formatClock(position);
+    if (durationEl) durationEl.textContent = m.duration ? formatClock(m.duration) : '--:--';
+    if (fill && m.duration > 0) {
+      fill.style.width = `${clampValue((position / m.duration) * 100, 0, 100)}%`;
+    }
   }
 
   // ---------------------------------------------------------
@@ -396,6 +748,7 @@
         ? `${items.length} 个桌面快捷方式`
         : '没有找到快捷方式';
     note.hidden = Boolean(items.length && !state.shortcutsError);
+    dock.classList.toggle('we-dock-empty', !items.length);
   }
 
   async function launchShortcut(id) {
@@ -446,10 +799,20 @@
       np.className = 'we-nowplaying';
       np.hidden = true;
       np.innerHTML = `
-        <img class="we-np-cover" alt="" hidden>
-        <div class="we-np-text">
-          <div class="we-np-title"></div>
-          <div class="we-np-artist"></div>
+        <div class="we-np-art">
+          <img class="we-np-cover" alt="" hidden>
+          <span class="we-np-placeholder" aria-hidden="true">♪</span>
+        </div>
+        <div class="we-np-body">
+          <div class="we-np-head">
+            <span class="we-np-title"></span>
+            <span class="we-np-artist"></span>
+            <span class="we-np-clock"><span class="we-np-elapsed">0:00</span><span class="we-np-sep">/</span><span class="we-np-duration">--:--</span></span>
+          </div>
+          <div class="we-np-lyrics" aria-live="polite">
+            <div class="we-np-line we-np-current"></div>
+            <div class="we-np-line we-np-next"></div>
+          </div>
           <div class="we-np-progress"><i></i></div>
         </div>`;
       document.body.appendChild(np);
@@ -480,6 +843,7 @@
     renderNowPlaying();
     renderDock();
     emitHost();
+    window.setInterval(renderLyricsPreview, 250);
     window.setInterval(emitHost, 2000);
     // 普通浏览器不会触发 applyUserProperties，给一个可调试的默认值。
     if (!isWallpaperEngine()) {

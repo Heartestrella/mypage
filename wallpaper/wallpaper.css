@@ -142,55 +142,132 @@ html.we-wallpaper.we-hide-status .we-status { display: none; }
 }
 .we-browser-preview .we-status { opacity: 0.55; }
 
-/* 系统媒体信息 */
+/* 系统媒体信息：长条双行歌词预览 */
 .we-nowplaying {
   position: fixed;
-  right: 22px;
-  bottom: calc(128px + var(--we-safe-bottom));
+  left: 50%;
+  bottom: calc(16px + var(--we-safe-bottom));
   z-index: 24;
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: min(280px, calc(100vw - 44px));
-  padding: 10px;
-  border: 1px solid color-mix(in srgb, var(--we-media-primary) 18%, var(--color-border));
-  border-radius: 12px;
+  gap: 12px;
+  width: min(820px, calc(100vw - 48px));
+  min-height: 96px;
+  padding: 10px 14px 10px 10px;
+  transform: translateX(-50%);
+  border: 1px solid color-mix(in srgb, var(--we-media-primary) 20%, var(--color-border));
+  border-radius: 18px;
   background: color-mix(in srgb, var(--color-panel) var(--ui-card-pct, 78%), transparent);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(18px) saturate(1.1);
-  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(22px) saturate(1.14);
+  -webkit-backdrop-filter: blur(22px) saturate(1.14);
+}
+.we-np-art {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 13px;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--we-media-primary) 14%, transparent) inset;
 }
 .we-np-cover {
-  width: 46px;
-  height: 46px;
-  flex: none;
-  border-radius: 8px;
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  background: var(--color-surface);
 }
-.we-np-text { min-width: 0; flex: 1; }
+.we-np-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--we-media-primary) 74%, var(--color-foreground));
+  font-family: var(--font-mono);
+  font-size: 21px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--we-media-primary) 16%, transparent), transparent);
+}
+.we-np-cover:not([hidden]) + .we-np-placeholder { display: none; }
+.we-np-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.we-np-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  line-height: 1.25;
+}
 .we-np-title {
+  min-width: 0;
   overflow: hidden;
   color: var(--color-foreground);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: 0.005em;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .we-np-artist {
-  margin-top: 2px;
+  min-width: 0;
+  max-width: 34%;
   overflow: hidden;
   color: var(--color-foreground-subtle);
   font-size: 10px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.we-np-clock {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-foreground-subtlest);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.we-np-sep { margin: 0 3px; opacity: 0.45; }
+.we-np-lyrics {
+  min-width: 0;
+  margin-top: 3px;
+  padding-right: 2px;
+}
+.we-np-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.we-np-current {
+  min-height: 22px;
+  color: var(--color-foreground);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.28;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.28);
+}
+.we-np-next {
+  min-height: 17px;
+  color: color-mix(in srgb, var(--color-foreground-subtle) 82%, transparent);
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0.7;
+}
+.we-np-current.is-line-in {
+  animation: we-np-line-in 240ms cubic-bezier(0.22, 0.72, 0.24, 1) both;
+}
 .we-np-progress {
   height: 2px;
-  margin-top: 7px;
+  margin-top: 5px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-border) 70%, transparent);
 }
 .we-np-progress > i {
   display: block;
@@ -200,7 +277,21 @@ html.we-wallpaper.we-hide-status .we-status { display: none; }
   background: var(--we-media-primary);
   transition: width 220ms linear;
 }
-.we-nowplaying.is-paused { opacity: 0.72; }
+.we-nowplaying.is-paused .we-np-art { filter: saturate(0.72) brightness(0.86); }
+.we-nowplaying.is-paused .we-np-current { opacity: 0.8; }
+@keyframes we-np-line-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 长条出现时，Dock / 状态条上移，避免互相压住 */
+html.we-wallpaper body.we-has-media .we-dock,
+html.we-wallpaper body.we-has-media .we-status {
+  bottom: calc(126px + var(--we-safe-bottom));
+}
+html.we-wallpaper body.we-has-media .main {
+  padding-bottom: 250px;
+}
 
 /* 音频可视化 */
 .we-audio {
@@ -326,8 +417,7 @@ html.we-paused .we-audio { opacity: 0.16; }
 @media (max-width: 760px) {
   html.we-wallpaper .main { padding: 18px 16px 154px; }
   .we-dock { right: 14px; bottom: calc(12px + var(--we-safe-bottom)); left: 14px; width: auto; min-width: 0; }
-  .we-nowplaying { right: 14px; bottom: calc(112px + var(--we-safe-bottom)); }
-  .we-status { top: 12px; right: 14px; }
+  .we-status { top: 12px; right: 14px; bottom: auto; }
 }
 
 /* 壁纸模式下，Toast / 播放条也要避开任务栏 */
@@ -363,4 +453,44 @@ body.editing .we-dock {
   html.we-wallpaper .we-dock { left: 14px; width: auto; }
   html[data-rail="collapsed"].we-wallpaper .we-dock { left: 14px; width: auto; }
   html.we-wallpaper .rail { position: static; height: auto; }
+}
+
+
+/* 长条歌词的响应式布局：窄屏时让出侧栏；手机全宽 */
+@media (max-width: 1180px) {
+  .we-nowplaying {
+    left: auto;
+    right: 18px;
+    width: min(820px, calc(100vw - 286px));
+    transform: none;
+  }
+}
+@media (max-width: 960px) {
+  .we-nowplaying {
+    left: 14px;
+    right: 14px;
+    bottom: calc(12px + var(--we-safe-bottom));
+    width: auto;
+    min-height: 88px;
+    padding: 9px 12px 9px 9px;
+    gap: 10px;
+    transform: none;
+  }
+  .we-np-art { width: 50px; height: 50px; border-radius: 11px; }
+  .we-np-current { font-size: 16px; }
+  html.we-wallpaper body.we-has-media .we-dock { bottom: calc(112px + var(--we-safe-bottom)); }
+  html.we-wallpaper body.we-has-media .main { padding-bottom: 230px; }
+}
+
+@media (max-width: 760px) {
+  /* 手机端状态条固定在右上；覆盖 body.we-has-media 的底部上移规则 */
+  html.we-wallpaper body.we-has-media .we-status {
+    top: 12px;
+    bottom: auto;
+  }
+}
+
+/* 有播放条时，空 Dock（例如 companion 未启动）不再额外占位 */
+html.we-wallpaper body.we-has-media .we-dock.we-dock-empty {
+  display: none;
 }

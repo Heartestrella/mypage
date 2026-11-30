@@ -1,6 +1,6 @@
 {
   "contentrating": "Everyone",
-  "description": "go-homepage 的 Wallpaper Engine Web 壁纸本地版：可收缩侧栏、多主页面、右上角设置浮窗、图片/视频背景、组件与背景独立透明度、待机自动隐藏、任务栏安全区、壁纸库快速选择、系统媒体、音频可视化、桌面快捷方式 Dock。仅本地导入，不发布 Steam Workshop。",
+  "description": "go-homepage 的 Wallpaper Engine Web 壁纸本地版：可收缩侧栏、多主页面、右上角设置浮窗、图片/视频背景、组件与背景独立透明度、待机自动隐藏、任务栏安全区、壁纸库快速选择、系统媒体与长条双行同步歌词、音频可视化、桌面快捷方式 Dock。仅本地导入，不发布 Steam Workshop。",
   "file": "index.html",
   "general": {
     "properties": {
@@ -46,7 +46,7 @@
       "nowplaying": {
         "index": 5,
         "order": 105,
-        "text": "显示系统媒体信息",
+        "text": "显示系统媒体与双行歌词",
         "type": "bool",
         "value": true
       },

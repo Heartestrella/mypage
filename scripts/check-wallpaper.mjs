@@ -82,6 +82,10 @@ if (process.argv.includes('--built')) {
   must(html.includes('cfgTaskbarInset') && html.includes('任务栏安全区'), 'index.html 包含任务栏安全区设置');
   must(html.includes('MP4') && html.includes('WebM'), 'index.html 包含视频格式说明');
   must(html.includes('bgLibraryBtn'), 'index.html 包含壁纸库选择入口');
+  must((project.description || '').includes('歌词'), 'project.json 描述包含媒体歌词');
+  const bridgeSource = fs.readFileSync(path.join(root, 'wallpaper/wallpaper-bridge.js'), 'utf8');
+  must(bridgeSource.includes('we-np-current') && bridgeSource.includes('we-np-next'), 'bridge 包含双行歌词 DOM');
+  must(bridgeSource.includes('lrclib.net') && bridgeSource.includes('parseSyncedLyrics'), 'bridge 包含 LRCLIB 同步歌词解析');
   const builtApp = fs.readFileSync(path.join(dir, 'js/app.js'), 'utf8');
   must(builtApp.includes('libraryGrid') && builtApp.includes('/wallpapers'), 'app.js 包含壁纸库网格与接口');
   must(builtApp.includes('idle-hidden') && builtApp.includes('idleSeconds'), 'app.js 包含待机隐藏逻辑');
@@ -89,6 +93,7 @@ if (process.argv.includes('--built')) {
   const bridge = fs.readFileSync(path.join(dir, 'wallpaper-bridge.js'), 'utf8');
   must(bridge.includes('gh-wallpaper-host'), 'bridge 向页面广播 Wallpaper API 数据');
   must(bridge.includes('backgroundtype'), 'bridge 读取背景类型属性');
+  must(bridge.includes('we-np-current') && bridge.includes('lrclib.net'), 'bridge 产物包含长条歌词');
   const zips = fs.existsSync(path.join(root, 'dist'))
     ? fs.readdirSync(path.join(root, 'dist')).filter((f) => f.endsWith('.zip'))
     : [];
