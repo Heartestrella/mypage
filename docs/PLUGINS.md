@@ -141,6 +141,7 @@ widgets:
 | `hackernews.py` | Hacker News 首页头条（Algolia） |
 | `github_user.py` | GitHub 用户资料 |
 | `npm.py` | npm 包版本 / 许可证 / 体积 |
+| `rss.py` | RSS / Atom 订阅列表（rss2json） |
 
 ![Python 插件](preview-plugins.png)
 

@@ -200,6 +200,13 @@
       icon: '◉',
       options: { refresh: 1800 },
     },
+    {
+      name: 'RSS 订阅',
+      description: '读取 RSS / Atom 订阅，列出最新文章。',
+      url: './plugins/rss.js',
+      icon: '◫',
+      options: { url: 'https://sspai.com/feed', limit: 6, refresh: 600 },
+    },
   ];
 
   const STATIC_PRESETS = [

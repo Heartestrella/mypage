@@ -66,6 +66,7 @@ widgets:
 | `plugin-hackernews` | Hacker News 首页头条 | `limit` `minPoints` `refresh` |
 | `plugin-github-user` | GitHub 用户资料 | `user` `token` `refresh` |
 | `plugin-npm` | npm 包版本 / 许可证 / 体积 | `package` `refresh` |
+| `plugin-rss` | RSS / Atom 订阅列表（rss2json） | `url` `limit` `refresh` |
 
 ### 导航书签的图标
 

@@ -109,6 +109,19 @@
       "options": {
         "refresh": 1800
       }
+    },
+    {
+      "id": "rss",
+      "name": "RSS 订阅",
+      "description": "读取 RSS / Atom 订阅，列出最新文章，rss2json 免密钥。",
+      "icon": "◫",
+      "url": "./plugins/rss.js",
+      "size": "medium",
+      "options": {
+        "url": "https://sspai.com/feed",
+        "limit": 6,
+        "refresh": 600
+      }
     }
   ]
 }
