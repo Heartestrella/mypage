@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/go-homepage-wallpaper-0.3.5.zip
+dist/go-homepage-wallpaper-0.3.6.zip
 └─ go-homepage-wallpaper/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private
@@ -217,3 +217,4 @@ dist/go-homepage-wallpaper-0.3.5.zip
 4. **离线资源**：把插件商店和常用接口 fixture 打包进项目，减少断网空白。
 5. **性能**：音频 canvas 降采样、媒体封面缓存、低帧率模式；不要在有 4K 多屏时每帧重绘全屏。
 6. **可选**：如果确实需要“单文件导入”，研究 **Scene** 版（`.pkg`）而不是 Web；SceneScript 没有 HTML，需要另做一套场景 UI，不能直接复用当前主页。
+

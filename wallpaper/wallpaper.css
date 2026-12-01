@@ -166,23 +166,6 @@ html.we-wallpaper .editor.settings-window .editor-body {
   padding-bottom: 24px;
 }
 
-/* 所有 tab 保持渲染，只折叠非活动页；避免 CEF 在 display:none/flex 切换时崩溃。 */
-html.we-wallpaper .editor.settings-window .tab-pane {
-  display: flex !important;
-  height: 0;
-  min-height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-html.we-wallpaper .editor.settings-window .tab-pane.active {
-  height: auto;
-  overflow: visible;
-  visibility: visible;
-  pointer-events: auto;
-}
-
 /* 设置窗关闭时，active tab 的 visibility/pointer-events 会覆盖父级的
    visibility:hidden，形成一个透明但可点击的浮层，正好压住右上角搜索框。
    这是“点搜索框变成点设置控件”的来源，也放大了 CEF 崩溃概率。 */
@@ -944,3 +927,4 @@ html.we-wallpaper body.we-has-media .we-dock.we-dock-empty {
 html.we-wallpaper .css-block .wp-safe-text.is-multiline {
   min-height: 150px;
 }
+

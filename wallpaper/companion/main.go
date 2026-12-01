@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-const version = "0.3.3"
+const version = "0.3.6"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -455,3 +455,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
