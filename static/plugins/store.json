@@ -47,6 +47,22 @@
       "engine": "js"
     },
     {
+      "id": "player",
+      "name": "播放器",
+      "description": "通用音频播放器：填直链即可播放，支持 LRC 歌词、双语歌词和底部播放条。",
+      "icon": "▶",
+      "size": "large",
+      "url": "./plugins/player.js",
+      "options": {
+        "list": false,
+        "refresh": 3600
+      },
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
+    },
+    {
       "id": "npm",
       "name": "npm 包",
       "description": "读取 npm registry 的版本、许可证、依赖数和包体积，免密钥。",

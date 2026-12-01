@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/go-homepage-wallpaper-0.3.6.zip
+dist/go-homepage-wallpaper-0.3.7.zip
 └─ go-homepage-wallpaper/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private
@@ -117,6 +117,13 @@ dist/go-homepage-wallpaper-0.3.6.zip
 - `scripts/build-wallpaper.mjs`：复制 `static/`、注入桥接脚本、编译 companion、打 ZIP。
 - `.github/workflows/build-wallpaper.yml`：在 `wallpaper` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
+
+### 0.3.7 修复
+
+- **歌词同步**：移除 Lyrica 的 10ms 定时器和双语 120ms 定时器，改为二分查找当前行 + 播放时 100ms 节流的 `requestAnimationFrame`，并监听 `timeupdate` / `seeked` / `play` / `pause`。打开歌词时如果歌曲已经在播，也会立即定位到当前句；暂停、关闭面板会清理 RAF 和监听。
+- **播放器插件**：新增 `static/plugins/player.js`，支持单曲直链、多曲目列表、封面、LRC/翻译 LRC；返回统一 `view: "audio"`，复用底部播放条和歌词面板。
+- **不再加载 Lyrica**：`static/index.html` 移除 `vendor/lyrica.min.js` 引用，歌词渲染完全由首页核心接管。
+- **版本**：壁纸包升至 0.3.7。
 
 ## 0.3 桌面壳、透明度与壁纸库
 

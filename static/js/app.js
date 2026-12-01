@@ -189,6 +189,14 @@
       options: { adapter: 'meting', api: 'https://api.injahow.cn/meting/', limit: 50, list: true, refresh: 3600 },
     },
     {
+      name: '播放器',
+      description: '通用音频播放器：填直链即可播放，支持 LRC 歌词和底部播放条。',
+      url: './plugins/player.js',
+      icon: '▶',
+      size: 'large',
+      options: { list: false, refresh: 3600 },
+    },
+    {
       name: '汇率',
       description: 'USD / CNY / EUR 等主要货币换算，currency-api 免密钥。',
       url: './plugins/exchange.js',
@@ -1696,7 +1704,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.3.6';
+      state.version = '0.3.7';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -3854,7 +3862,10 @@
     const btn = dockEl.querySelector('[data-pd-lyrics-toggle]');
     if (btn) btn.classList.toggle('active', open);
     if (open) renderDockLyrics(dockEl._st);
-    else if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } lyricInst = null; }
+    else {
+      lyricSeq += 1;
+      if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } lyricInst = null; }
+    }
   }
 
   const LRC_CREDIT_LABELS = new Set([
@@ -3928,43 +3939,102 @@
     });
   }
 
-  function renderBilingualLyrics(box, lines, st) {
-    box.classList.add('bilingual');
+  function lyricIndexAt(lines, current) {
+    let lo = 0;
+    let hi = lines.length - 1;
+    let idx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (lines[mid].time <= current + 0.05) {
+        idx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return idx;
+  }
+
+  // 统一歌词同步：不依赖 Lyrica 的 play/seeked 启动时机，也不使用 10ms/120ms
+  // 定时器。播放时用 10fps 的 rAF 检查行号，暂停时只靠 timeupdate/seeked。
+  function renderDockLyricLines(box, rawLines, st) {
+    const lines = rawLines.slice().sort((a, b) => a.time - b.time);
+    const bilingual = lines.some((line) => line.trans);
+    box.classList.toggle('bilingual', bilingual);
     box.innerHTML = lines.map((line, i) => `
       <div class="lyric" data-time="${line.time.toFixed(3)}" data-index="${i}">
         <span class="lyric-orig">${esc(line.text)}</span>
         ${line.trans ? `<span class="lyric-trans">${esc(line.trans)}</span>` : ''}
       </div>`).join('');
     const nodes = [...box.querySelectorAll('.lyric')];
-    let active = -1;
-    const sync = () => {
-      const cur = Number(st.audio.currentTime) || 0;
-      let idx = -1;
-      for (let i = 0; i < lines.length; i += 1) {
-        if (lines[i].time <= cur + 0.05) idx = i;
-        else break;
-      }
-      if (idx === active) return;
+    let active = -2;
+    let raf = 0;
+    let lastFrame = 0;
+    let disposed = false;
+
+    const apply = (forceScroll = false) => {
+      if (disposed) return;
+      const current = Math.max(0, Number(st.audio.currentTime) || 0);
+      const idx = lyricIndexAt(lines, current);
+      if (idx === active && !forceScroll) return;
       active = idx;
       nodes.forEach((node, i) => {
         node.classList.toggle('active', i === idx);
         node.classList.toggle('passed', i < idx);
       });
-      const node = nodes[idx] || nodes[0];
-      if (node) {
-        const top = node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2;
-        box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-      }
+      const node = nodes[idx];
+      if (!node) return;
+      const top = node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2;
+      box.scrollTo({ top: Math.max(0, top), behavior: forceScroll ? 'auto' : 'smooth' });
     };
+
+    const tick = (ts) => {
+      raf = 0;
+      const panel = box.closest('[data-pd-lyrics]');
+      if (disposed || !box.isConnected || (panel && panel.hidden)) return;
+      if (ts - lastFrame >= 100) {
+        apply(false);
+        lastFrame = ts;
+      }
+      if (!st.audio.paused) raf = requestAnimationFrame(tick);
+    };
+    const start = () => {
+      if (disposed || raf || st.audio.paused) return;
+      lastFrame = performance.now() - 100;
+      raf = requestAnimationFrame(tick);
+    };
+    const onTime = () => apply(false);
+    const onSeek = () => apply(true);
+    const onPlay = () => { apply(true); start(); };
+    const onPause = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      apply(true);
+    };
+    st.audio.addEventListener('timeupdate', onTime);
+    st.audio.addEventListener('seeked', onSeek);
+    st.audio.addEventListener('play', onPlay);
+    st.audio.addEventListener('pause', onPause);
     nodes.forEach((node, i) => {
       node.onclick = () => {
+        if (disposed) return;
         st.audio.currentTime = lines[i].time;
-        sync();
+        apply(true);
       };
     });
-    sync();
-    const timer = setInterval(sync, 120);
-    lyricInst = { pause() { clearInterval(timer); } };
+    apply(true);
+    start();
+    const cleanup = () => {
+      if (disposed) return;
+      disposed = true;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      st.audio.removeEventListener('timeupdate', onTime);
+      st.audio.removeEventListener('seeked', onSeek);
+      st.audio.removeEventListener('play', onPlay);
+      st.audio.removeEventListener('pause', onPause);
+    };
+    lyricInst = { pause: cleanup, box };
   }
 
   async function fetchLyricText(url, kind) {
@@ -3984,7 +4054,7 @@
     if (!dockEl || !st || dockEl._st !== st) return;
     const oldBox = dockEl.querySelector('[data-pd-lyrics-box]');
     if (!oldBox) return;
-    // 每次换一个干净的容器，避免上一首 Lyrica 实例继续写入
+    // 每次换一个干净的容器，避免上一首的歌词同步实例继续写入
     const box = oldBox.cloneNode(false);
     oldBox.replaceWith(box);
     if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } }
@@ -4012,38 +4082,22 @@
       try { tlrc = await fetchLyricText(tlrc, 'tlrc'); } catch (_) { tlrc = ''; }
       if (seq !== lyricSeq) return;
     }
+    const panel = box.closest('[data-pd-lyrics]');
+    if (panel && panel.hidden) return;
     lrc = cleanLrc(lrc);
-    const rows = lrc
-      .replace(/\[[^\]]*\]/g, '')
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const real = rows.filter((text) => !/^(作词|作曲|编曲|制作人|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|弦乐|OP|SP)\s*[:：]/i.test(text)
-      && !/纯音乐/.test(text));
-    if (!real.length) {
-      if (empty) { empty.textContent = '纯音乐，请欣赏'; empty.hidden = false; }
+    const entries = parseLrcEntries(lrc)
+      .filter((entry) => !lrcCreditText(entry.text) && !/纯音乐/.test(entry.text));
+    if (!entries.length) {
+      if (/纯音乐/.test(lrc)) {
+        if (empty) { empty.textContent = '纯音乐，请欣赏'; empty.hidden = false; }
+      } else {
+        box.textContent = lrc;
+      }
       return;
     }
     const bilingualLines = tlrc ? buildBilingualLines(lrc, tlrc) : [];
-    if (bilingualLines.some((line) => line.trans)) {
-      renderBilingualLyrics(box, bilingualLines, st);
-      return;
-    }
-    if (!window.Lyrica) { box.textContent = lrc; return; }
-    try {
-      lyricInst = new window.Lyrica(lrc, {
-        type: 'sync',
-        audioElement: st.audio,
-        containerElement: box,
-        animations: { type: 'scroll', autoScroll: true, wheelScroll: true, touchScroll: true, changeOnclick: true, activeLineAlignment: 'center' },
-      });
-      // Lyrica 只在 play / seeked 时启动同步；如果打开歌词时已经在播，补发一次
-      if (!st.audio.paused) {
-        try { st.audio.dispatchEvent(new Event('play')); } catch (_) { /* ignore */ }
-      }
-    } catch (_) {
-      box.textContent = lrc;
-    }
+    const lines = bilingualLines.some((line) => line.trans) ? bilingualLines : entries;
+    renderDockLyricLines(box, lines, st);
   }
 
   function bindPlayers(root) {
