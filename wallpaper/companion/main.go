@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/subtle"
@@ -29,7 +30,7 @@ import (
 	"time"
 )
 
-const version = "0.3.7"
+const version = "0.3.8"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -98,6 +99,8 @@ func main() {
 	mux.HandleFunc("/wallpapers", s.handleWallpapers)
 	mux.HandleFunc("/wallpaper-cover", s.handleWallpaperCover)
 	mux.HandleFunc("/wallpaper-media", s.handleWallpaperMedia)
+	mux.HandleFunc("/media", s.handleMedia)
+	mux.HandleFunc("/clipboard", s.handleClipboard)
 
 	log.Printf("go-homepage companion %s", version)
 	log.Printf("listening on http://%s", *addr)
@@ -287,10 +290,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	errText := s.snapshot.Error
 	s.mu.RUnlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"version": version,
-		"count":   count,
-		"error":   errText,
+		"ok":        true,
+		"version":   version,
+		"count":     count,
+		"error":     errText,
+		"media":     runtime.GOOS == "windows",
+		"clipboard": runtime.GOOS == "windows",
 	})
 }
 
@@ -370,6 +375,67 @@ func launchShortcut(item Shortcut) error {
 	return nil
 }
 
+// handleMedia 控制系统媒体会话（SMTC）。Web 壁纸不能直接调 SMTC，
+// 这里用 Windows 媒体键让当前播放器自己处理 play/pause/next/prev。
+func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json"})
+		return
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if err := sendMediaAction(action); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": action})
+}
+
+// handleClipboard 读取 Windows 剪贴板，供壁纸设置里的“粘贴”按钮使用。
+// Wallpaper Engine 不转发物理键盘，用户可以先在桌面复制 URL，再点按钮填入。
+func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
+		return
+	}
+	if runtime.GOOS != "windows" {
+		writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "剪贴板读取仅支持 Windows"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell.exe",
+		"-NoProfile", "-NonInteractive", "-Command",
+		"[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw",
+	)
+	out, err := cmd.Output()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": fmt.Sprintf("读取剪贴板失败：%v", err)})
+		return
+	}
+	text := strings.TrimRight(string(out), "\r\n")
+	if len(text) > 256*1024 {
+		text = text[:256*1024]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "text": text})
+}
+
 func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {
 	if !s.checkToken(r) {
 		http.NotFound(w, r)
@@ -422,7 +488,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 <p>Wallpaper 属性「快捷方式 / 壁纸库助手地址」填：<br><code>http://127.0.0.1:17321/?token=%s</code></p>
 <p>只监听本机回环地址；不要把这个地址暴露到公网。</p>
 <button onclick="navigator.clipboard.writeText('http://127.0.0.1:17321/?token=%s')">复制地址</button>
-<p><a href="/shortcuts?token=%s">查看 /shortcuts JSON</a> · <a href="/wallpapers?token=%s">查看 /wallpapers JSON</a></p>
+<p><a href="/shortcuts?token=%s">查看 /shortcuts JSON</a> · <a href="/wallpapers?token=%s">查看 /wallpapers JSON</a> · <a href="/health">/health</a></p>
 <table><tr><th>名称</th><th>目标</th><th>来源</th></tr>`,
 		html.EscapeString(version),
 		map[bool]string{true: "ok", false: "err"}[errText == ""],
@@ -455,4 +521,3 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
-

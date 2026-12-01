@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/go-homepage-wallpaper-0.3.7.zip
+dist/go-homepage-wallpaper-0.3.8.zip
 └─ go-homepage-wallpaper/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private
@@ -118,12 +118,15 @@ dist/go-homepage-wallpaper-0.3.7.zip
 - `.github/workflows/build-wallpaper.yml`：在 `wallpaper` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
 
-### 0.3.7 修复
+### 0.3.8 修复
 
+- **系统媒体控制**：companion 新增 `POST /media`，用 Windows 媒体键控制当前 SMTC 会话；壁纸底部媒体长条增加上一首 / 播放暂停 / 下一首按钮，不再只是只读展示。
+- **屏幕键盘**：Wallpaper Engine 的物理键盘只在「本地 URL + 隐藏桌面图标」时实验性转发；壁纸设置里的文本输入新增纯鼠标可用的屏幕键盘（右下角「⌨ 输入」），并提供剪贴板粘贴。companion 新增 `GET /clipboard` 供粘贴兜底。
+- **背景地址推断**：WE 属性只填了 `backgroundurl` / `backgroundfile`、但背景类型仍是默认 `theme` 时，按 `.webm` / `.ogv` / 图片扩展名自动推断类型，WebM 地址不再被忽略。
 - **歌词同步**：移除 Lyrica 的 10ms 定时器和双语 120ms 定时器，改为二分查找当前行 + 播放时 100ms 节流的 `requestAnimationFrame`，并监听 `timeupdate` / `seeked` / `play` / `pause`。打开歌词时如果歌曲已经在播，也会立即定位到当前句；暂停、关闭面板会清理 RAF 和监听。
 - **播放器插件**：新增 `static/plugins/player.js`，支持单曲直链、多曲目列表、封面、LRC/翻译 LRC；返回统一 `view: "audio"`，复用底部播放条和歌词面板。
 - **不再加载 Lyrica**：`static/index.html` 移除 `vendor/lyrica.min.js` 引用，歌词渲染完全由首页核心接管。
-- **版本**：壁纸包升至 0.3.7。
+- **版本**：壁纸包升至 0.3.8。
 
 ## 0.3 桌面壳、透明度与壁纸库
 

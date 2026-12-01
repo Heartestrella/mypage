@@ -132,6 +132,8 @@
     taskbarAppliedKey: '',
     opacityApplied: '',
     wallpaperFormsReady: false,
+    wpKeyboardEl: null,
+    wpKeyboardTarget: null,
   };
 
   let confirmResolver = null;
@@ -1490,6 +1492,187 @@
     $$('[data-wp-proxy]').forEach(syncWallpaperProxy);
   }
 
+  // ------------------------------------------------------------------
+  // 壁纸模式屏幕键盘：WE 只在“本地 URL + 隐藏桌面图标”时才实验性转发
+  // 物理键盘；这里给设置里的文本代理一个纯鼠标可用的兜底输入。
+  // ------------------------------------------------------------------
+  const WP_KB_ROWS = [
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+    ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+    ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+    ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
+  ];
+  const WP_KB_QUICK = ['https://', 'file:///', '.webm', '/', ':', '.', '-', '_', '?', '=', '&', '%'];
+
+  function wpKeyboardInput(proxy, text) {
+    if (!proxy || !proxy.isConnected) return;
+    proxy.focus();
+    const sel = window.getSelection();
+    let range = null;
+    if (sel && sel.rangeCount && proxy.contains(sel.anchorNode)) {
+      range = sel.getRangeAt(0);
+    } else {
+      range = document.createRange();
+      range.selectNodeContents(proxy);
+      range.collapse(false);
+    }
+    range.deleteContents();
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    if (sel) {
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    try {
+      proxy.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    } catch (_) {
+      proxy.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    proxy.classList.toggle('is-empty', !safeTextValue(proxy, proxy._wpMultiline));
+  }
+
+  function wpKeyboardBackspace() {
+    const proxy = state.wpKeyboardTarget;
+    if (!proxy || !proxy.isConnected) return;
+    proxy.focus();
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    if (!sel.isCollapsed) {
+      sel.deleteFromDocument();
+    } else {
+      const range = sel.getRangeAt(0);
+      if (range.startOffset > 0) {
+        range.setStart(range.startContainer, range.startOffset - 1);
+        range.deleteContents();
+        range.collapse(true);
+      }
+    }
+    try {
+      proxy.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+    } catch (_) {
+      proxy.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    proxy.classList.toggle('is-empty', !safeTextValue(proxy, proxy._wpMultiline));
+  }
+
+  function hideWallpaperKeyboard() {
+    if (state.wpKeyboardEl) state.wpKeyboardEl.hidden = true;
+    document.documentElement.classList.remove('we-keyboard-open');
+  }
+
+  function buildWallpaperKeyboard() {
+    if (state.wpKeyboardEl) return state.wpKeyboardEl;
+    const el = document.createElement('div');
+    el.className = 'wp-keyboard';
+    el.dataset.wpKeyboard = '1';
+    el.hidden = true;
+    const rows = WP_KB_ROWS.map((row) => `<div class="wp-kb-row">${row.map((key) => `<button type="button" class="wp-kb-key" data-wp-key="${esc(key)}">${esc(key)}</button>`).join('')}</div>`).join('');
+    const quick = WP_KB_QUICK.map((key) => `<button type="button" class="wp-kb-key wp-kb-quick" data-wp-key="${esc(key)}">${esc(key)}</button>`).join('');
+    el.innerHTML = `
+      <div class="wp-kb-head">
+        <strong>屏幕键盘</strong>
+        <span>壁纸模式 · 鼠标点按键输入</span>
+        <button type="button" class="wp-kb-close" data-wp-kb-close>收起</button>
+      </div>
+      <div class="wp-kb-grid">${rows}</div>
+      <div class="wp-kb-quick-row">${quick}</div>
+      <div class="wp-kb-actions">
+        <button type="button" class="wp-kb-key wp-kb-space" data-wp-key=" ">空格</button>
+        <button type="button" class="wp-kb-key" data-wp-action="back">⌫ 退格</button>
+        <button type="button" class="wp-kb-key" data-wp-action="clear">清空</button>
+        <button type="button" class="wp-kb-key" data-wp-action="paste">粘贴</button>
+      </div>`;
+    document.body.appendChild(el);
+    el.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('button')) event.preventDefault();
+    });
+    el.addEventListener('click', (event) => {
+      const btn = event.target.closest('button');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (btn.hasAttribute('data-wp-kb-close')) { hideWallpaperKeyboard(); return; }
+      const proxy = state.wpKeyboardTarget;
+      if (!proxy) return;
+      if (btn.dataset.wpAction === 'back') { wpKeyboardBackspace(); return; }
+      if (btn.dataset.wpAction === 'clear') {
+        proxy.textContent = '';
+        proxy.classList.add('is-empty');
+        proxy.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+      if (btn.dataset.wpAction === 'paste') { wpKeyboardPaste(); return; }
+      if (btn.dataset.wpKey != null) wpKeyboardInput(proxy, btn.dataset.wpKey);
+    });
+    state.wpKeyboardEl = el;
+    return el;
+  }
+
+  function showWallpaperKeyboard(proxy) {
+    if (!wallpaperFormsActive()) return;
+    buildWallpaperKeyboard();
+    if (proxy) state.wpKeyboardTarget = proxy;
+    if (!state.wpKeyboardTarget || !state.wpKeyboardTarget.isConnected) return;
+    state.wpKeyboardEl.hidden = false;
+    document.documentElement.classList.add('we-keyboard-open');
+  }
+
+  async function wpKeyboardPaste() {
+    const proxy = state.wpKeyboardTarget;
+    if (!proxy) return;
+    let text = '';
+    try {
+      if (navigator.clipboard?.readText) text = await navigator.clipboard.readText();
+    } catch (_) { /* 回退到 companion */ }
+    if (!text) {
+      const url = companionEndpoint('/clipboard');
+      if (url) {
+        try {
+          const res = await fetch(url, { cache: 'no-store' });
+          const data = await res.json();
+          text = String(data.text || '');
+        } catch (_) { /* ignore */ }
+      }
+    }
+    if (!text) {
+      toast('剪贴板为空，或 companion 服务未运行', 'err');
+      return;
+    }
+    if (!proxy._wpMultiline) text = text.replace(/[\r\n]+/g, ' ').trim();
+    wpKeyboardInput(proxy, text);
+  }
+
+  function buildWallpaperKeyboardFab() {
+    if (document.querySelector('[data-wp-kb-fab]')) return;
+    const fab = document.createElement('button');
+    fab.type = 'button';
+    fab.className = 'wp-keyboard-fab';
+    fab.dataset.wpKbFab = '1';
+    fab.textContent = '⌨ 输入';
+    fab.title = '打开屏幕键盘（壁纸模式）';
+    fab.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (state.wpKeyboardEl && !state.wpKeyboardEl.hidden) {
+        hideWallpaperKeyboard();
+        return;
+      }
+      let proxy = state.wpKeyboardTarget;
+      if (!proxy || !proxy.isConnected) {
+        proxy = document.querySelector('#editor .wp-safe-text, #modal .wp-safe-text, #searchForm .wp-safe-text');
+      }
+      if (!proxy) {
+        toast('先打开设置并点一个输入框', 'err');
+        return;
+      }
+      proxy.focus();
+      showWallpaperKeyboard(proxy);
+    });
+    document.body.appendChild(fab);
+  }
+
   function upgradeWallpaperForms() {
     if (!wallpaperFormsActive()) return;
     ['#editor', '#modal', '#searchForm'].forEach((selector) => {
@@ -1529,6 +1712,20 @@
       else if (proxy.dataset.wpKind === 'select' || proxy.dataset.wpKind === 'color') proxy._wpButton?.focus();
       else proxy.focus();
     }, true);
+    buildWallpaperKeyboardFab();
+    document.addEventListener('focusin', (event) => {
+      const proxy = event.target?.closest?.('[data-wp-proxy][data-wp-kind="text"]');
+      if (proxy) showWallpaperKeyboard(proxy);
+    });
+    document.addEventListener('focusout', (event) => {
+      if (!event.target?.matches?.('[data-wp-proxy][data-wp-kind="text"]')) return;
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        if (active?.closest?.('[data-wp-keyboard]')) return;
+        if (active === state.wpKeyboardTarget) return;
+        hideWallpaperKeyboard();
+      }, 120);
+    });
     upgradeWallpaperForms();
     const observer = new MutationObserver((mutations) => {
       let dirty = false;
@@ -1704,7 +1901,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.3.7';
+      state.version = '0.3.8';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -1923,6 +2120,16 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  // Wallpaper Engine 属性里的“背景类型”默认是 theme；只填了背景地址时，
+  // 按扩展名推断，避免 WebM 地址因为类型仍是 theme 而被忽略。
+  function inferBackgroundMode(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^data:video\//i.test(s) || /\.(webm|ogv|ogg)(?:[?#]|$)/i.test(s)) return 'video';
+    if (/^data:image\//i.test(s) || /\.(png|jpe?g|gif|webp|avif|bmp|svg)(?:[?#]|$)/i.test(s)) return 'image';
+    return '';
+  }
+
   // 壁纸库通过本地 companion 提供；地址与 token 默认复用快捷方式助手。
   function companionBase() {
     const props = state.wallpaperHost?.props || {};
@@ -1970,10 +2177,14 @@
     const hostType = String(host.backgroundtype || '').trim();
     const hostRawUrl = String(host.backgroundurl || host.backgroundfile || '').trim();
     const hostExplicit = hostActive && Boolean(hostRawUrl || (hostType && hostType !== 'theme'));
+    let hostMode = hostType;
+    if (hostRawUrl && (!hostMode || hostMode === 'theme')) {
+      hostMode = inferBackgroundMode(hostRawUrl) || hostMode;
+    }
     const cfgUrl = cfg.source === 'library'
       ? resolveLibraryAsset(cfg.libraryId, cfg.libraryKind)
       : mediaUrl(cfg.url || '');
-    const mode = hostExplicit ? (hostType || 'theme') : String(cfg.mode || 'theme');
+    const mode = hostExplicit ? (hostMode || 'theme') : String(cfg.mode || 'theme');
     const url = hostExplicit ? mediaUrl(hostRawUrl) : cfgUrl;
     return {
       mode: ['theme', 'image', 'video', 'none'].includes(mode) ? mode : 'theme',
@@ -4265,6 +4476,7 @@
 
   function closeEditor() {
     state.editing = false;
+    hideWallpaperKeyboard();
     document.body.classList.remove('editing');
     const ed = $('#editor');
     ed.classList.remove('open');

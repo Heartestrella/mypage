@@ -65,6 +65,7 @@
     shortcuts: [],
     shortcutsError: '',
     shortcutsLoading: false,
+    mediaControlsBound: false,
     dockTimer: 0,
     audioRaf: 0,
     lastAudioFrame: 0,
@@ -305,6 +306,46 @@
     }
   }
 
+  // ---------------------------------------------------------
+  // 媒体控制：Web 壁纸不能直接调 SMTC，转给本地 companion 发送媒体键
+  // ---------------------------------------------------------
+  function companionURL(pathname) {
+    const raw = String(state.props.shortcutsurl || '').trim();
+    if (!raw) return null;
+    let u;
+    try { u = new URL(raw, location.href); } catch (_) { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) return null;
+    const token = String(state.props.shortcutstoken || '').trim() || u.searchParams.get('token') || '';
+    u.pathname = pathname;
+    u.search = '';
+    u.hash = '';
+    if (token) u.searchParams.set('token', token);
+    return u;
+  }
+
+  function mediaControl(action) {
+    const u = companionURL('/media');
+    if (!u) return;
+    fetch(u.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    }).catch(() => { /* companion 未启动时静默 */ });
+  }
+
+  function bindMediaControls() {
+    if (state.mediaControlsBound) return;
+    state.mediaControlsBound = true;
+    document.addEventListener('click', (event) => {
+      const btn = event.target.closest?.('[data-we-media]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      mediaControl(btn.dataset.weMedia);
+    });
+  }
+
   function renderNowPlaying() {
     const el = document.getElementById('we-nowplaying');
     if (!el) return;
@@ -337,6 +378,13 @@
     }
     if (visible) ensureLyricsForMedia();
     renderLyricsPreview();
+    const toggle = el.querySelector('[data-we-media="toggle"]');
+    if (toggle) {
+      const playing = m.state === playbackConstants().playing || m.state === -1;
+      toggle.textContent = playing ? '⏸' : '▶';
+      toggle.title = playing ? '暂停' : '播放';
+      toggle.setAttribute('aria-label', playing ? '暂停' : '播放');
+    }
     el.classList.toggle('is-paused', m.state === playbackConstants().paused || state.paused);
     emitHost();
   }
@@ -863,6 +911,11 @@
             <div class="we-np-line we-np-next"></div>
           </div>
           <div class="we-np-progress"><i></i></div>
+        </div>
+        <div class="we-np-controls">
+          <button type="button" class="we-np-btn" data-we-media="prev" title="上一首" aria-label="上一首">⏮</button>
+          <button type="button" class="we-np-btn" data-we-media="toggle" title="播放/暂停" aria-label="播放或暂停">▶</button>
+          <button type="button" class="we-np-btn" data-we-media="next" title="下一首" aria-label="下一首">⏭</button>
         </div>`;
       document.body.appendChild(np);
     }
@@ -886,6 +939,7 @@
 
   function init() {
     buildUi();
+    bindMediaControls();
     setupMedia();
     setupAudio();
     applyProperties();

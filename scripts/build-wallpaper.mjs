@@ -45,13 +45,14 @@ function writeInstallGuide() {
    wallpaper32.exe -control openWallpaper -file "...\\${projectName}\\project.json"
    （64 位用 wallpaper64.exe）
 
-二、桌面快捷方式（可选）
-1. 先运行 companion\\go-homepage-companion.exe。
+二、桌面快捷方式 / 系统媒体控制（需要 companion）
+1. 运行 companion\\go-homepage-companion.exe，保持窗口或后台运行。
 2. 控制台会打印带 token 的地址，例如：
    http://127.0.0.1:17321/?token=...
 3. 在壁纸属性里把「快捷方式 / 壁纸库助手地址」填成这个地址；Token 会从 URL 自动读取。
-4. 壁纸右下角出现桌面 Dock，点击图标即可启动快捷方式。
-5. 不想用时把「显示桌面快捷方式 Dock」关掉。
+4. 壁纸底部系统媒体长条右侧的上一首 / 播放暂停 / 下一首会通过 companion 发送 Windows 媒体键；需要 companion 在运行。
+5. 壁纸设置里不能输入文字时，点右下角「⌨ 输入」使用屏幕键盘；粘贴按钮会通过 companion 读取剪贴板。
+6. 不想用桌面 Dock 时，把「显示桌面快捷方式 Dock」关掉；媒体控制仍可使用。
 
 三、界面与背景
 - 左侧栏可收缩，页面列表支持多个主页面；设置入口在侧栏底部。
@@ -71,7 +72,8 @@ function writeInstallGuide() {
 
 五、可交互 API
 - 用户属性：时钟/组件/强调色/全局组件不透明度/媒体信息/音频可视化/快捷方式/背景。
-- 系统媒体：歌名、艺术家、专辑、封面、主色、播放状态、进度；底部媒体条会从 LRCLIB 获取同步歌词，显示当前句 + 下一句。
+- 系统媒体：歌名、艺术家、专辑、封面、主色、播放状态、进度；底部媒体条会从 LRCLIB 获取同步歌词，显示当前句 + 下一句，并可通过 companion 控制播放。
+- 键盘：WE 的 Web 壁纸物理键盘只在本地 URL + 隐藏桌面图标时实验性可用；设置里提供屏幕键盘和 companion 剪贴板粘贴作为兜底。
 - 歌词请求只使用曲名/歌手，不经过 companion；没有网络或没有同步歌词时，媒体条仍显示曲目信息，不影响播放。
 - 音频可视化：128 个频段（左 0-63，右 64-127）。
 - 主机数据：FPS、媒体、音频、视口来自 Wallpaper API，不经过 Go 后端。
