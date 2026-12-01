@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/go-homepage-wallpaper-0.3.3.zip
+dist/go-homepage-wallpaper-0.3.5.zip
 └─ go-homepage-wallpaper/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private

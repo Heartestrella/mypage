@@ -128,6 +128,10 @@
     idleHidden: false,
     idleActivityAt: 0,
     idleBound: false,
+    bgAppliedKey: '',
+    taskbarAppliedKey: '',
+    opacityApplied: '',
+    wallpaperFormsReady: false,
   };
 
   let confirmResolver = null;
@@ -1150,6 +1154,399 @@
   }
 
   // =========================================================
+  // 壁纸模式的安全表单代理
+  // CEF 146 在部分 Windows 桌面合成路径里，平铺的原生 input/select/
+  // textarea 会触发 STATUS_ILLEGAL_INSTRUCTION。原生控件继续作为数据源，
+  // 但隐藏起来；用 div/button/contenteditable 代理交互和渲染。
+  // =========================================================
+  function wallpaperFormsActive() {
+    return document.documentElement.classList.contains('we-wallpaper');
+  }
+
+  function emitNativeEvent(native, type) {
+    native.dispatchEvent(new Event(type, { bubbles: true }));
+    syncWallpaperFormProxies();
+  }
+
+  function closeSafeMenus(except) {
+    $$('.wp-safe-menu').forEach((menu) => {
+      if (menu === except) return;
+      menu.hidden = true;
+      menu.parentElement?.querySelector('.wp-safe-select-button')?.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function safeTextValue(proxy, multiline) {
+    let value = String(proxy.innerText || '').replace(/\r/g, '');
+    if (!multiline) value = value.replace(/\n+/g, ' ');
+    return value;
+  }
+
+  function createWallpaperProxy(native, originalClass) {
+    const tag = native.tagName.toLowerCase();
+    const type = String(native.type || '').toLowerCase();
+    let proxy = null;
+
+    if (tag === 'select') {
+      proxy = document.createElement('div');
+      proxy.className = 'wp-safe-select';
+      if (native.classList.contains('w-size')) proxy.classList.add('is-compact');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'wp-safe-select-button';
+      button.setAttribute('aria-haspopup', 'listbox');
+      button.setAttribute('aria-expanded', 'false');
+      const label = document.createElement('span');
+      label.className = 'wp-safe-select-label';
+      button.append(label);
+      const menu = document.createElement('div');
+      menu.className = 'wp-safe-menu';
+      menu.hidden = true;
+      menu.setAttribute('role', 'listbox');
+      proxy.append(button, menu);
+      proxy.dataset.wpKind = 'select';
+      proxy._wpButton = button;
+      proxy._wpLabel = label;
+      proxy._wpMenu = menu;
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (native.disabled) return;
+        closeSafeMenus(menu);
+        menu.hidden = !menu.hidden;
+        button.setAttribute('aria-expanded', String(!menu.hidden));
+      });
+      menu.addEventListener('click', (event) => {
+        const item = event.target.closest('button[data-value]');
+        if (!item) return;
+        event.preventDefault();
+        event.stopPropagation();
+        native.value = item.dataset.value;
+        emitNativeEvent(native, 'change');
+        menu.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        syncWallpaperProxy(proxy);
+      });
+    } else if (type === 'checkbox') {
+      proxy = document.createElement('button');
+      proxy.type = 'button';
+      proxy.className = 'wp-safe-check';
+      proxy.setAttribute('role', 'switch');
+      proxy.dataset.wpKind = 'check';
+      proxy.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (native.disabled) return;
+        native.checked = !native.checked;
+        emitNativeEvent(native, 'change');
+        syncWallpaperProxy(proxy);
+      });
+    } else if (type === 'range') {
+      proxy = document.createElement('div');
+      proxy.className = 'wp-safe-range';
+      proxy.tabIndex = 0;
+      proxy.setAttribute('role', 'slider');
+      const track = document.createElement('div');
+      track.className = 'wp-safe-range-track';
+      const fill = document.createElement('div');
+      fill.className = 'wp-safe-range-fill';
+      track.append(fill);
+      const thumb = document.createElement('div');
+      thumb.className = 'wp-safe-range-thumb';
+      proxy.append(track, thumb);
+      proxy.dataset.wpKind = 'range';
+      proxy._wpFill = fill;
+      proxy._wpThumb = thumb;
+      proxy._wpDragging = false;
+      const rangeValue = () => {
+        const min = Number(native.min || 0);
+        const max = Number(native.max || 100);
+        const step = Number(native.step || 1) || 1;
+        const raw = Number(native.value || min);
+        if (!Number.isFinite(raw)) return min;
+        const decimals = (String(step).split('.')[1] || '').length;
+        return Number((Math.round((raw - min) / step) * step + min).toFixed(decimals));
+      };
+      const setFromPointer = (event) => {
+        const rect = proxy.getBoundingClientRect();
+        const min = Number(native.min || 0);
+        const max = Number(native.max || 100);
+        const ratio = clamp((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+        const step = Number(native.step || 1) || 1;
+        const decimals = (String(step).split('.')[1] || '').length;
+        let value = min + ratio * (max - min);
+        value = Math.round(value / step) * step;
+        value = clamp(Number(value.toFixed(decimals)), min, max);
+        if (String(value) !== String(native.value)) {
+          native.value = String(value);
+          emitNativeEvent(native, 'input');
+        }
+        syncWallpaperProxy(proxy);
+      };
+      proxy.addEventListener('pointerdown', (event) => {
+        if (native.disabled) return;
+        event.preventDefault();
+        event.stopPropagation();
+        proxy._wpDragging = true;
+        try { proxy.setPointerCapture(event.pointerId); } catch (_) {}
+        setFromPointer(event);
+      });
+      proxy.addEventListener('pointermove', (event) => {
+        if (proxy._wpDragging) setFromPointer(event);
+      });
+      const endDrag = (event) => {
+        if (!proxy._wpDragging) return;
+        proxy._wpDragging = false;
+        emitNativeEvent(native, 'change');
+        try { proxy.releasePointerCapture(event.pointerId); } catch (_) {}
+      };
+      proxy.addEventListener('pointerup', endDrag);
+      proxy.addEventListener('pointercancel', endDrag);
+      proxy.addEventListener('keydown', (event) => {
+        if (native.disabled) return;
+        const min = Number(native.min || 0);
+        const max = Number(native.max || 100);
+        const step = Number(native.step || 1) || 1;
+        let value = rangeValue();
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') value -= step;
+        else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') value += step;
+        else if (event.key === 'Home') value = min;
+        else if (event.key === 'End') value = max;
+        else return;
+        event.preventDefault();
+        value = clamp(value, min, max);
+        native.value = String(value);
+        emitNativeEvent(native, 'input');
+        emitNativeEvent(native, 'change');
+        syncWallpaperProxy(proxy);
+      });
+    } else if (type === 'color') {
+      proxy = document.createElement('div');
+      proxy.className = 'wp-safe-color-wrap';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'wp-safe-color';
+      const palette = document.createElement('div');
+      palette.className = 'wp-safe-palette';
+      palette.hidden = true;
+      const colors = ['#f5f5f5', '#ffffff', '#171717', '#000000', '#ff5f57', '#febc2e', '#28c840', '#0a84ff', '#bf5af2', '#ff375f', '#64d2ff', '#ff9f0a'];
+      colors.forEach((color) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.style.background = color;
+        item.title = color;
+        item.dataset.color = color;
+        palette.append(item);
+      });
+      proxy.append(button, palette);
+      proxy.dataset.wpKind = 'color';
+      proxy._wpButton = button;
+      proxy._wpPalette = palette;
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (native.disabled) return;
+        palette.hidden = !palette.hidden;
+      });
+      palette.addEventListener('click', (event) => {
+        const item = event.target.closest('button[data-color]');
+        if (!item) return;
+        event.preventDefault();
+        event.stopPropagation();
+        native.value = item.dataset.color;
+        emitNativeEvent(native, 'input');
+        emitNativeEvent(native, 'change');
+        palette.hidden = true;
+        syncWallpaperProxy(proxy);
+      });
+    } else if (tag === 'textarea' || type === 'text' || type === 'number' || type === 'url' || type === 'search' || type === 'password') {
+      proxy = document.createElement('div');
+      const multiline = tag === 'textarea';
+      proxy.className = `wp-safe-text${multiline ? ' is-multiline' : ''}`;
+      proxy.contentEditable = 'true';
+      proxy.tabIndex = 0;
+      proxy.spellcheck = false;
+      proxy.setAttribute('role', 'textbox');
+      if (multiline) proxy.setAttribute('aria-multiline', 'true');
+      proxy.dataset.placeholder = native.getAttribute('placeholder') || '';
+      proxy.dataset.wpKind = 'text';
+      proxy._wpMultiline = multiline;
+      const syncFromProxy = () => {
+        let value = safeTextValue(proxy, multiline);
+        const max = Number(native.maxLength || -1);
+        if (max > 0) value = value.slice(0, max);
+        proxy.classList.toggle('is-empty', value.length === 0);
+        if (value !== native.value) {
+          native.value = value;
+          emitNativeEvent(native, 'input');
+        }
+      };
+      proxy.addEventListener('input', syncFromProxy);
+      proxy.addEventListener('blur', () => {
+        syncFromProxy();
+        emitNativeEvent(native, 'change');
+        syncWallpaperProxy(proxy);
+      });
+      proxy.addEventListener('focus', () => {
+        if (document.activeElement === proxy && proxy.innerText !== native.value) {
+          proxy.textContent = native.value || '';
+          proxy.classList.toggle('is-empty', !proxy.textContent);
+        }
+      });
+      proxy.addEventListener('keydown', (event) => {
+        if (event.key === 'Tab') {
+          event.preventDefault();
+          proxy.blur();
+        } else if (!multiline && event.key === 'Enter') {
+          event.preventDefault();
+          proxy.blur();
+          const form = proxy.closest('form');
+          if (form?.requestSubmit) form.requestSubmit();
+          else if (form) form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          proxy.textContent = native.value || '';
+          proxy.classList.toggle('is-empty', !proxy.textContent);
+          proxy.blur();
+        }
+      });
+    }
+
+    if (!proxy) return null;
+    proxy.dataset.nativeClass = originalClass || '';
+    proxy._wpNative = native;
+    return proxy;
+  }
+
+  function syncWallpaperProxy(proxy) {
+    const native = proxy._wpNative;
+    if (!native) return;
+    const disabled = Boolean(native.disabled);
+    const kind = proxy.dataset.wpKind;
+    proxy.classList.toggle('is-disabled', disabled);
+
+    if (kind === 'text') {
+      if (document.activeElement !== proxy) {
+        const value = String(native.value ?? '');
+        proxy.textContent = value;
+        proxy.classList.toggle('is-empty', value.length === 0);
+      }
+      const readonly = disabled || Boolean(native.readOnly);
+      proxy.setAttribute('contenteditable', readonly ? 'false' : 'true');
+      proxy.tabIndex = readonly ? -1 : 0;
+    } else if (kind === 'select') {
+      const button = proxy._wpButton;
+      const menu = proxy._wpMenu;
+      const options = Array.from(native.options || []);
+      const option = options[native.selectedIndex];
+      if (proxy._wpLabel) proxy._wpLabel.textContent = option ? option.textContent : '';
+      if (button) button.disabled = disabled;
+      const hash = `${options.length}:${native.selectedIndex}:${options.map((o) => `${o.value}\u001f${o.textContent}`).join('\u001e')}`;
+      if (menu && proxy._wpOptionsHash !== hash) {
+        proxy._wpOptionsHash = hash;
+        menu.textContent = '';
+        options.forEach((opt, index) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.dataset.value = opt.value;
+          item.textContent = opt.textContent;
+          item.setAttribute('role', 'option');
+          item.setAttribute('aria-selected', String(index === native.selectedIndex));
+          menu.append(item);
+        });
+      }
+    } else if (kind === 'check') {
+      proxy.setAttribute('aria-checked', String(Boolean(native.checked)));
+      proxy.disabled = disabled;
+    } else if (kind === 'range') {
+      const min = Number(native.min || 0);
+      const max = Number(native.max || 100);
+      const value = Number(native.value || min);
+      const pct = max > min ? clamp(((value - min) / (max - min)) * 100, 0, 100) : 0;
+      if (proxy._wpFill) proxy._wpFill.style.width = `${pct}%`;
+      if (proxy._wpThumb) proxy._wpThumb.style.left = `${pct}%`;
+      proxy.setAttribute('aria-valuemin', String(min));
+      proxy.setAttribute('aria-valuemax', String(max));
+      proxy.setAttribute('aria-valuenow', String(value));
+      proxy.tabIndex = disabled ? -1 : 0;
+    } else if (kind === 'color') {
+      if (proxy._wpButton) {
+        proxy._wpButton.style.background = native.value || 'transparent';
+        proxy._wpButton.disabled = disabled;
+      }
+    }
+  }
+
+  function syncWallpaperFormProxies() {
+    if (!state.wallpaperFormsReady) return;
+    $$('[data-wp-proxy]').forEach(syncWallpaperProxy);
+  }
+
+  function upgradeWallpaperForms() {
+    if (!wallpaperFormsActive()) return;
+    ['#editor', '#modal', '#searchForm'].forEach((selector) => {
+      const root = $(selector);
+      if (!root) return;
+      root.querySelectorAll('input, select, textarea').forEach((native) => {
+        if (native.dataset.wpNative === '1') return;
+        if (native.closest('#ghConfirm')) return;
+        const type = String(native.type || '').toLowerCase();
+        if (type === 'file' || type === 'hidden' || type === 'submit' || type === 'button') return;
+        const originalClass = native.className || '';
+        const proxy = createWallpaperProxy(native, originalClass);
+        if (!proxy) return;
+        native.dataset.wpNative = '1';
+        native.classList.add('wp-native-control');
+        proxy.dataset.wpProxy = '1';
+        native.insertAdjacentElement('afterend', proxy);
+        syncWallpaperProxy(proxy);
+      });
+    });
+  }
+
+  function installWallpaperFormGuards() {
+    if (!wallpaperFormsActive() || state.wallpaperFormsReady) return;
+    state.wallpaperFormsReady = true;
+    document.addEventListener('click', () => closeSafeMenus());
+    // 原生控件藏起来后，点 <label> 文本仍可能去触发隐藏控件；把焦点/开关
+    // 转交给代理，避免出现“看不到控件却改了值”的错位。
+    document.addEventListener('click', (event) => {
+      const label = event.target?.closest?.('label');
+      if (!label || event.target.closest?.('[data-wp-proxy]')) return;
+      const native = label.querySelector('.wp-native-control');
+      const proxy = native?.nextElementSibling;
+      if (!proxy?.matches?.('[data-wp-proxy]')) return;
+      event.preventDefault();
+      if (proxy.dataset.wpKind === 'check') proxy.click();
+      else if (proxy.dataset.wpKind === 'select' || proxy.dataset.wpKind === 'color') proxy._wpButton?.focus();
+      else proxy.focus();
+    }, true);
+    upgradeWallpaperForms();
+    const observer = new MutationObserver((mutations) => {
+      let dirty = false;
+      for (const mutation of mutations) {
+        if (!mutation.target?.closest?.('#editor, #modal, #searchForm')) continue;
+        if (mutation.type === 'attributes') { dirty = true; break; }
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.matches?.('input, select, textarea') || node.querySelector?.('input, select, textarea')) {
+            dirty = true;
+            break;
+          }
+        }
+        if (dirty) break;
+      }
+      if (dirty) queueMicrotask(upgradeWallpaperForms);
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled', 'readonly', 'value', 'min', 'max', 'step', 'checked'],
+    });
+  }
+
+  // =========================================================
   // 待机隐藏：无操作 N 秒后只留背景，单击恢复
   // =========================================================
   function idleEnabled() {
@@ -1254,6 +1651,9 @@
   function applyTaskbarInset() {
     const manual = Math.round(clamp(Number(state.config?.taskbarInset) || 0, 0, 120));
     const px = taskbarInsetPx();
+    const key = `${manual}|${px}`;
+    if (state.taskbarAppliedKey === key) return;
+    state.taskbarAppliedKey = key;
     document.documentElement.style.setProperty('--we-safe-bottom', `${px}px`);
     document.documentElement.dataset.taskbarInset = String(px);
     const value = $('#taskbarInsetVal');
@@ -1296,7 +1696,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.3.4';
+      state.version = '0.3.5';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -1304,6 +1704,7 @@
       renderAll();
       startClock();
       bindGlobal();
+      installWallpaperFormGuards();
       bindExternalLinkGuard();
       startIdleFade();
       updateGridCols();
@@ -1410,6 +1811,10 @@
         <button type="button" class="page-del" data-page-del title="删除页面" aria-label="删除页面">✕</button>
       </div>`;
     }).join('');
+    if (state.wallpaperFormsReady) {
+      upgradeWallpaperForms();
+      syncWallpaperFormProxies();
+    }
   }
 
   function switchPage(id) {
@@ -1578,6 +1983,10 @@
     const video = $('#pageBgVideo');
     if (!pageBg || !media || !video) return;
     const hasMedia = (bg.mode === 'image' || bg.mode === 'video') && Boolean(bg.url);
+    const paused = Boolean(state.wallpaperHost?.paused) || document.documentElement.classList.contains('we-paused');
+    const key = [bg.mode, bg.url, bg.opacity, bg.blur, bg.dim, hasMedia ? 1 : 0, paused ? 1 : 0].join('|');
+    if (state.bgAppliedKey === key) return;
+    state.bgAppliedKey = key;
     pageBg.hidden = !hasMedia;
     pageBg.dataset.mode = bg.mode;
     document.documentElement.dataset.bg = bg.mode;
@@ -1600,9 +2009,8 @@
         video.src = bg.url;
         video.load();
       }
-      const paused = Boolean(state.wallpaperHost?.paused) || document.documentElement.classList.contains('we-paused');
       if (paused) video.pause();
-      else video.play().catch(() => {});
+      else if (video.paused) video.play().catch(() => {});
     } else {
       video.pause();
       video.hidden = true;
@@ -1639,6 +2047,7 @@
     }
     const urlField = $('#bgUrlField');
     if (urlField) urlField.hidden = mode === 'theme' || mode === 'none';
+    syncWallpaperFormProxies();
   }
 
   function companionAssetUrl(raw) {
@@ -1760,6 +2169,8 @@
   function renderAbout() {
     const wrap = $('#aboutGrid');
     if (!wrap) return;
+    // 设置没打开，或当前不在“关于”页时不必每 2 秒重建一遍 DOM。
+    if (!state.editing || $('.tab.active')?.dataset.tab !== 'about') return;
     const h = state.wallpaperHost || null;
     const m = h?.media || {};
     const isWallpaper = Boolean(h?.isWallpaper);
@@ -1822,7 +2233,10 @@
   }
 
   function applyComponentOpacity() {
-    document.documentElement.style.setProperty('--ui-card-pct', `${Math.round(componentOpacityValue() * 100)}%`);
+    const pct = `${Math.round(componentOpacityValue() * 100)}%`;
+    if (state.opacityApplied === pct) return;
+    state.opacityApplied = pct;
+    document.documentElement.style.setProperty('--ui-card-pct', pct);
   }
 
   function validFontStack(v) {
@@ -1858,6 +2272,7 @@
     if (rt) rt.textContent = pref === 'auto' ? `auto · ${dark ? 'dark' : 'light'}` : pref;
     const meta = $('#cfgAccent');
     if (meta && !validHex(state.config?.accent)) meta.value = dark ? '#f5f5f5' : '#171717';
+    syncWallpaperFormProxies();
   }
 
 
@@ -1896,6 +2311,7 @@
       .join('');
     const cur = state.config?.search?.engine;
     if (engines.some((e) => e.key === cur)) sel.value = cur;
+    syncWallpaperFormProxies();
   }
 
   function updateGridCols() {
@@ -3837,6 +4253,7 @@
     if (!document.activeElement?.closest('#pageEditorList')) renderPageEditor();
     if (!document.activeElement?.closest('[data-pane="background"]')) syncBackgroundFields();
     renderAbout();
+    syncWallpaperFormProxies();
   }
 
   function switchTab(name) {
@@ -4034,6 +4451,10 @@
           </div>`;
       })
       .join('');
+    if (state.wallpaperFormsReady) {
+      upgradeWallpaperForms();
+      syncWallpaperFormProxies();
+    }
   }
 
   // ---------- 拖动排序 ----------
@@ -4325,6 +4746,10 @@
     $('#modalOk').textContent = existing ? '保存' : '添加';
     $('#modalOk').style.display = '';
     if (preset.type === 'jsplugin') hydratePluginSettings(opts);
+    if (state.wallpaperFormsReady) {
+      upgradeWallpaperForms();
+      syncWallpaperFormProxies();
+    }
   }
 
   // 插件自己声明的设置项：从插件模块读取 settings / settingsHtml，渲染进同一个表单
@@ -4516,6 +4941,7 @@
     try {
       $('#cssInput').value = loadSavedCss();
       state.cssLoaded = true;
+      syncWallpaperFormProxies();
     } catch (err) {
       toast('读取自定义 CSS 失败', 'err');
     }
@@ -4593,9 +5019,10 @@
         settleConfirm(false);
         return;
       }
-      if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) {
+      if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && !document.activeElement?.isContentEditable) {
         e.preventDefault();
-        $('#searchInput').focus();
+        const searchProxy = $('#searchInput')?.nextElementSibling;
+        (searchProxy?.matches?.('[data-wp-proxy]') ? searchProxy : $('#searchInput'))?.focus();
       }
       if (e.key === 'Escape') {
         if (closeCtxMenu()) return;
@@ -4749,10 +5176,12 @@
       const tbName = $('#tbName');
       if (tbName) tbName.textContent = e.target.value || 'go-homepage';
       renderPageChrome();
+      persistSoon();
     });
     $('#cfgSubtitle').addEventListener('input', (e) => {
       state.config.subtitle = e.target.value;
       tick();
+      persistSoon();
     });
     $('#cfgTheme').addEventListener('change', (e) => {
       state.config.theme = e.target.value;
@@ -4811,7 +5240,10 @@
       }
       applyFont();
       persistSoon();
-      if (e.target.value === 'custom') $('#cfgFontCustom').focus();
+      if (e.target.value === 'custom') {
+        const customProxy = $('#cfgFontCustom')?.nextElementSibling;
+        (customProxy?.matches?.('[data-wp-proxy]') ? customProxy : $('#cfgFontCustom'))?.focus();
+      }
     });
     $('#cfgFontCustom').addEventListener('input', (e) => {
       state.config.fontCustom = e.target.value.trim();
@@ -4837,6 +5269,7 @@
       state.config.accent = e.target.value;
       $('#cfgAccentText').value = e.target.value;
       applyAccent(e.target.value);
+      persistSoon();
     });
     $('#cfgAccentText').addEventListener('input', (e) => {
       const v = e.target.value.trim();
@@ -4848,17 +5281,20 @@
         state.config.accent = '';
         applyAccent('');
       }
+      persistSoon();
     });
     $('#cfgAccentReset').addEventListener('click', () => {
       state.config.accent = '';
       $('#cfgAccentText').value = '';
       applyAccent('');
       syncEditorFields();
+      persistSoon();
     });
     $('#cfgColumns').addEventListener('input', (e) => {
       state.config.columns = Number(e.target.value);
       $('#colsVal').textContent = e.target.value;
       updateGridCols();
+      persistSoon();
     });
     const uiOpacity = $('#cfgUiOpacity');
     if (uiOpacity) {
@@ -4991,7 +5427,8 @@
       const link = event.target?.closest?.('a[href]');
       if (!link) return;
       const href = link.getAttribute('href') || '';
-      if (!/^(https?:)?\/\//i.test(href)) return;
+      // 壁纸里的 target=_blank 也要拦截：相对路径（例如 store.json）同样会把壁纸导走。
+      if (!/^(https?:)?\/\//i.test(href) && link.target !== '_blank') return;
       if (!isWallpaperMode()) return;
       event.preventDefault();
       event.stopPropagation();

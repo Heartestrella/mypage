@@ -40,6 +40,7 @@
     fps: 0,
     paused: false,
     audio: new Array(128).fill(0),
+    audioAt: 0,
     media: {
       enabled: true,
       title: '',
@@ -621,6 +622,7 @@
         window.wallpaperRegisterAudioListener((audioArray) => {
           if (!Array.isArray(audioArray)) return;
           state.audio = audioArray;
+          state.audioAt = performance.now();
         });
       }
     }
@@ -649,7 +651,10 @@
         return;
       }
       state.audioRaf = requestAnimationFrame(tick);
-      const hasSignal = state.audio.some((value) => Number(value) > 0.002);
+      // Wallpaper Engine 在音乐停止后不一定会补发全零数组；超过 1.2 秒
+      // 没有新的音频帧，就把最后一帧视为过期，避免永远按 15fps 画柱。
+      const audioFresh = state.audioAt > 0 && now - state.audioAt < 1200;
+      const hasSignal = audioFresh && state.audio.some((value) => Number(value) > 0.002);
       // 系统媒体静音/没有播放时按 2fps 清理即可，避免空转 15fps 画 64 根柱子。
       const targetFps = hasSignal ? Math.min(30, Math.max(8, Number(state.fps) || 15)) : 2;
       const minFrame = 1000 / targetFps;
