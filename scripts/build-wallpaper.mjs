@@ -128,10 +128,10 @@ function main() {
   const indexPath = path.join(projectDir, 'index.html');
   let html = fs.readFileSync(indexPath, 'utf8');
   if (!html.includes('wallpaper.css')) {
-    html = html.replace('</head>', '  <link rel="stylesheet" href="./wallpaper.css">\n</head>');
+    html = html.replace('</head>', `  <link rel="stylesheet" href="./wallpaper.css?v=${version}">\n</head>`);
   }
   if (!html.includes('wallpaper-bridge.js')) {
-    html = html.replace('</body>', '  <script src="./wallpaper-bridge.js"></script>\n</body>');
+    html = html.replace('</body>', `  <script src="./wallpaper-bridge.js?v=${version}"></script>\n</body>`);
   }
   fs.writeFileSync(indexPath, html, 'utf8');
 

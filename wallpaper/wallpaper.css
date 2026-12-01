@@ -96,9 +96,99 @@ html.we-wallpaper .editor.settings-window {
 html.we-wallpaper .grid .card {
   background-color: color-mix(in srgb, var(--color-card) var(--ui-card-pct, var(--we-card-pct, 78%)), transparent);
   border-color: color-mix(in srgb, var(--color-border) 76%, transparent);
-  backdrop-filter: blur(16px) saturate(1.12);
-  -webkit-backdrop-filter: blur(16px) saturate(1.12);
-  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+}
+
+/* ---------------------------------------------------------
+   CEF 稳定性与性能：壁纸模式禁用大面积 blur / 合成动画。
+   设置窗在部分 Wallpaper Engine CEF 版本里，blur + tab 显示切换
+   会触发 STATUS_ILLEGAL_INSTRUCTION；滚动容器也会被合成层卡住。
+   --------------------------------------------------------- */
+html.we-wallpaper .rail,
+html.we-wallpaper .grid .card,
+html.we-wallpaper .editor.settings-window,
+html.we-wallpaper .we-dock,
+html.we-wallpaper .we-status,
+html.we-wallpaper .we-nowplaying,
+html.we-wallpaper .player-dock,
+html.we-wallpaper .pd-bar,
+html.we-wallpaper .pd-lyrics,
+html.we-wallpaper .page-add-quick,
+html.we-wallpaper body.has-bg .rail,
+html.we-wallpaper .pd-lyrics-bg,
+html.we-wallpaper .toast,
+html.we-wallpaper .modal-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+
+html.we-wallpaper .editor.settings-window {
+  background: var(--color-popover);
+  transition: opacity 120ms ease, visibility 0s linear 120ms;
+  animation: none !important;
+}
+
+html.we-wallpaper .editor.settings-window.open {
+  transform: none;
+  animation: none !important;
+  transition: opacity 120ms ease, visibility 0s;
+}
+
+html.we-wallpaper .editor.settings-window .editor-head,
+html.we-wallpaper .editor.settings-window .tabs,
+html.we-wallpaper .editor.settings-window .editor-body,
+html.we-wallpaper .editor.settings-window .tab-pane.active,
+html.we-wallpaper .grid .card,
+html.we-wallpaper .w-row {
+  animation: none !important;
+}
+
+/* 壁纸是常驻背景，不需要入场动画、脉冲和 hover 过渡；
+   这也能绕开 CEF 在合成动画期间对设置面板的崩溃。 */
+html.we-wallpaper *,
+html.we-wallpaper *::before,
+html.we-wallpaper *::after {
+  animation-delay: 0s !important;
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+html.we-wallpaper .editor.settings-window .editor-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding-bottom: 24px;
+}
+
+/* 所有 tab 保持渲染，只折叠非活动页；避免 CEF 在 display:none/flex 切换时崩溃。 */
+html.we-wallpaper .editor.settings-window .tab-pane {
+  display: flex !important;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+html.we-wallpaper .editor.settings-window .tab-pane.active {
+  height: auto;
+  overflow: visible;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* 气温趋势：卡片内封顶，不再被 large 卡宽度拉成巨图。 */
+html.we-wallpaper .chart-svg,
+html.we-wallpaper .card .chart-svg {
+  width: 100%;
+  height: clamp(140px, 18vh, 210px);
+  max-height: 210px;
 }
 
 html.we-wallpaper.we-hide-hero .hero { display: none; }

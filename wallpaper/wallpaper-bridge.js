@@ -67,6 +67,8 @@
     dockTimer: 0,
     audioRaf: 0,
     lastAudioFrame: 0,
+    audioReady: false,
+    mediaReady: false,
   };
 
   // Wallpaper Engine 要求监听器尽早挂到 window 上，不能等 onload。
@@ -144,6 +146,7 @@
 
     const visualizer = document.getElementById('we-audio');
     if (visualizer) visualizer.hidden = !isOn(p.visualizer);
+    if (isOn(p.visualizer) && !state.paused) startAudioLoop();
     const now = document.getElementById('we-nowplaying');
     if (now) now.hidden = !isOn(p.nowplaying) || !state.media.title;
     body.classList.toggle('we-has-media', isOn(p.nowplaying) && state.media.enabled && Boolean(state.media.title));
@@ -169,12 +172,14 @@
   // 系统媒体信息：标题 / 艺术家 / 封面 / 播放进度
   // ---------------------------------------------------------
   function setupMedia() {
+    if (state.mediaReady) return;
+    state.mediaReady = true;
     if (typeof window.wallpaperRegisterMediaPropertiesListener === 'function') {
       window.wallpaperRegisterMediaPropertiesListener((event) => {
         const nextTitle = event.title || '';
         if (nextTitle !== state.media.title) {
           state.media.position = 0;
-          state.media.positionAt = 0;
+          state.media.positionAt = performance.now();
           state.media.duration = 0;
         }
         state.media.title = nextTitle;
@@ -197,7 +202,23 @@
     }
     if (typeof window.wallpaperRegisterMediaPlaybackListener === 'function') {
       window.wallpaperRegisterMediaPlaybackListener((event) => {
-        state.media.state = Number(event.state);
+        const nextState = Number(event.state);
+        const playback = playbackConstants();
+        const frozenPosition = getPlaybackPosition();
+        state.media.state = nextState;
+        if (nextState === playback.stopped) {
+          state.media.position = 0;
+          state.media.positionAt = performance.now();
+          state.media.duration = 0;
+        } else if (nextState === playback.paused) {
+          // 暂停时把当前位置冻结在暂停时刻，恢复播放后继续插值。
+          state.media.position = frozenPosition;
+          state.media.positionAt = performance.now();
+        } else if (nextState === playback.playing) {
+          // 有些播放器不推送 Timeline；从当前冻结位置重新开始插值。
+          state.media.position = frozenPosition;
+          state.media.positionAt = performance.now();
+        }
         renderNowPlaying();
       });
     }
@@ -240,11 +261,22 @@
     return `${minutes}:${String(seconds).padStart(2, '0')}`;
   }
 
+  function playbackConstants() {
+    const api = window.wallpaperMediaIntegration || {};
+    return {
+      playing: Number(api.PLAYBACK_PLAYING ?? 0),
+      paused: Number(api.PLAYBACK_PAUSED ?? 1),
+      stopped: Number(api.PLAYBACK_STOPPED ?? 2),
+    };
+  }
+
   function getPlaybackPosition() {
     const m = state.media;
+    const playback = playbackConstants();
     const duration = Number(m.duration) || 0;
     let position = Number(m.position) || 0;
-    if (m.state !== 1 && !state.paused && Number.isFinite(m.positionAt) && m.positionAt > 0) {
+    // PLAYBACK_PLAYING = 0；状态未知（-1）时也允许按时间插值，避免没有 Timeline 的实现停住。
+    if ((m.state === playback.playing || m.state === -1) && !state.paused && Number.isFinite(m.positionAt) && m.positionAt > 0) {
       position += (performance.now() - m.positionAt) / 1000;
     }
     return duration > 0 ? clampValue(position, 0, duration) : Math.max(0, position);
@@ -304,7 +336,7 @@
     }
     if (visible) ensureLyricsForMedia();
     renderLyricsPreview();
-    el.classList.toggle('is-paused', m.state === 1 || state.paused);
+    el.classList.toggle('is-paused', m.state === playbackConstants().paused || state.paused);
     emitHost();
   }
 
@@ -583,11 +615,14 @@
   // 音频可视化：128 个频段，左 0-63，右 64-127
   // ---------------------------------------------------------
   function setupAudio() {
-    if (typeof window.wallpaperRegisterAudioListener === 'function') {
-      window.wallpaperRegisterAudioListener((audioArray) => {
-        if (!Array.isArray(audioArray)) return;
-        state.audio = audioArray;
-      });
+    if (!state.audioReady) {
+      state.audioReady = true;
+      if (typeof window.wallpaperRegisterAudioListener === 'function') {
+        window.wallpaperRegisterAudioListener((audioArray) => {
+          if (!Array.isArray(audioArray)) return;
+          state.audio = audioArray;
+        });
+      }
     }
     const canvas = document.getElementById('we-audio');
     if (!canvas) return;
@@ -607,18 +642,25 @@
 
   function startAudioLoop() {
     if (state.audioRaf) return;
+    if (state.paused || !isOn(state.props.visualizer)) return;
     const tick = (now) => {
+      if (state.paused || !isOn(state.props.visualizer)) {
+        state.audioRaf = 0;
+        return;
+      }
       state.audioRaf = requestAnimationFrame(tick);
-      if (state.paused || !state.props.visualizer) return;
-      const minFrame = state.fps > 0 ? 1000 / state.fps : 0;
-      if (minFrame && now - state.lastAudioFrame < minFrame) return;
+      const hasSignal = state.audio.some((value) => Number(value) > 0.002);
+      // 系统媒体静音/没有播放时按 2fps 清理即可，避免空转 15fps 画 64 根柱子。
+      const targetFps = hasSignal ? Math.min(30, Math.max(8, Number(state.fps) || 15)) : 2;
+      const minFrame = 1000 / targetFps;
+      if (now - state.lastAudioFrame < minFrame) return;
       state.lastAudioFrame = now;
-      drawAudio();
+      drawAudio(hasSignal);
     };
     state.audioRaf = requestAnimationFrame(tick);
   }
 
-  function drawAudio() {
+  function drawAudio(hasSignal) {
     const canvas = document.getElementById('we-audio');
     if (!canvas || canvas.hidden) return;
     const ctx = canvas.getContext('2d');
@@ -626,11 +668,17 @@
     const w = window.innerWidth;
     const h = 140;
     ctx.clearRect(0, 0, w, h);
+    if (!hasSignal) return;
     const accent = getComputedStyle(root).getPropertyValue('--we-accent').trim() || '#f5f5f5';
     const bars = 64;
     const gap = Math.max(1, w / bars * 0.22);
     const barW = Math.max(1, w / bars - gap);
     const half = bars / 2;
+    // 每帧只建一个渐变，而不是在 64 根柱子的循环里建 64 个。
+    const gradient = ctx.createLinearGradient(0, h, 0, 0);
+    gradient.addColorStop(0, accent);
+    gradient.addColorStop(1, 'rgba(255,255,255,0.08)');
+    ctx.fillStyle = gradient;
     for (let i = 0; i < bars; i += 1) {
       const left = i < half;
       const srcIndex = left ? i : 64 + (i - half);
@@ -638,10 +686,6 @@
       const bh = Math.max(2, level * h * 0.78);
       const x = i * (barW + gap) + gap / 2;
       const y = h - bh;
-      const grad = ctx.createLinearGradient(0, y, 0, h);
-      grad.addColorStop(0, accent);
-      grad.addColorStop(1, 'rgba(255,255,255,0.08)');
-      ctx.fillStyle = grad;
       ctx.globalAlpha = left ? 0.55 : 0.35;
       ctx.fillRect(x, y, barW, bh);
     }
@@ -800,7 +844,7 @@
       np.hidden = true;
       np.innerHTML = `
         <div class="we-np-art">
-          <img class="we-np-cover" alt="" hidden>
+          <img class="we-np-cover" id="we-cover" alt="" hidden>
           <span class="we-np-placeholder" aria-hidden="true">♪</span>
         </div>
         <div class="we-np-body">
@@ -851,6 +895,11 @@
       loadShortcuts();
     }
   }
+
+  // Wallpaper Engine 的媒体事件可能在 DOMContentLoaded 前就到达，
+  // 必须在脚本执行时立即注册监听器；UI 稍后由 init() 接管渲染。
+  setupMedia();
+  setupAudio();
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init, { once: true });

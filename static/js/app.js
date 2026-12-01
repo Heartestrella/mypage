@@ -130,6 +130,8 @@
     idleBound: false,
   };
 
+  let confirmResolver = null;
+
   // =========================================================
   // 静态版：内置预设与本地配置
   // =========================================================
@@ -1116,6 +1118,37 @@
     setTimeout(() => el.remove(), 2600);
   }
 
+  // 壁纸模式的 CEF 对原生 confirm 支持很差，统一走页面内确认框。
+  function settleConfirm(ok) {
+    const modal = $('#ghConfirm');
+    if (modal) modal.hidden = true;
+    const resolve = confirmResolver;
+    confirmResolver = null;
+    if (resolve) resolve(Boolean(ok));
+  }
+
+  function shellConfirm(message, options = {}) {
+    const modal = $('#ghConfirm');
+    if (!modal) return Promise.resolve(window.confirm(message));
+    if (confirmResolver) settleConfirm(false);
+    const title = $('#ghConfirmTitle');
+    const text = $('#ghConfirmText');
+    const ok = $('#ghConfirmOk');
+    const cancel = $('#ghConfirmCancel');
+    if (title) title.textContent = options.title || '确认操作';
+    if (text) text.textContent = String(message || '');
+    if (ok) {
+      ok.textContent = options.okText || '确定';
+      ok.classList.toggle('gh-confirm-ok', options.danger !== false);
+    }
+    if (cancel) cancel.textContent = options.cancelText || '取消';
+    modal.hidden = false;
+    window.setTimeout(() => ok?.focus(), 30);
+    return new Promise((resolve) => {
+      confirmResolver = resolve;
+    });
+  }
+
   // =========================================================
   // 待机隐藏：无操作 N 秒后只留背景，单击恢复
   // =========================================================
@@ -1263,7 +1296,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.12.1-static';
+      state.version = '0.3.4';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -1271,6 +1304,7 @@
       renderAll();
       startClock();
       bindGlobal();
+      bindExternalLinkGuard();
       startIdleFade();
       updateGridCols();
       if (location.hash === '#edit') openEditor();
@@ -2845,7 +2879,7 @@
     return `
       <div class="chart-card">
         <div class="chart-legend">${legend}</div>
-        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.map((s) => s.name).join('、'))}">
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(series.map((s) => s.name).join('、'))}">
           ${ticks}
           ${paths}
           ${xLabels}
@@ -3933,7 +3967,7 @@
     if (!entry || !state.config) return;
     const matches = installedPluginWidgets(entry);
     if (!matches.length) return;
-    if (!window.confirm(`移除「${entry.name}」的 ${matches.length} 个卡片？`)) return;
+    if (!(await shellConfirm(`移除「${entry.name}」的 ${matches.length} 个卡片？`, { title: '移除插件', okText: '移除' }))) return;
     const ids = new Set(matches.map((w) => w.id));
     state.config.widgets = state.config.widgets.filter((w) => !ids.has(w.id));
     await saveConfig({ silent: true });
@@ -4073,7 +4107,7 @@
   async function removeWidget(id) {
     const w = (state.config.widgets || []).find((x) => x.id === id);
     if (!w) return;
-    if (!window.confirm(`删除组件「${w.title || w.id}」？`)) return;
+    if (!(await shellConfirm(`删除组件「${w.title || w.id}」？`, { title: '删除组件', okText: '删除' }))) return;
     state.config.widgets = state.config.widgets.filter((x) => x.id !== id);
     const pl = players.get(id);
     if (pl) { pl.audio.pause(); dropDock(pl); players.delete(id); }
@@ -4555,6 +4589,10 @@
     const form = $('#searchForm');
     form.addEventListener('submit', doSearch);
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && confirmResolver) {
+        settleConfirm(false);
+        return;
+      }
       if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) {
         e.preventDefault();
         $('#searchInput').focus();
@@ -4565,6 +4603,36 @@
         else if (state.editing) closeEditor();
       }
     });
+
+    const confirmModal = $('#ghConfirm');
+    if (confirmModal) {
+      confirmModal.addEventListener('click', (e) => {
+        const action = e.target.closest?.('[data-gh-confirm]')?.dataset.ghConfirm;
+        if (action === 'ok') settleConfirm(true);
+        else if (action === 'cancel' || e.target === confirmModal) settleConfirm(false);
+      });
+    }
+
+    // 壁纸模式的手动滚轮兜底：部分 CEF 版本不会把滚轮事件交给设置面板的滚动容器。
+    const editorBody = $('.editor-body');
+    if (editorBody) {
+      editorBody.addEventListener('wheel', (event) => {
+        if (!isWallpaperMode() || event.ctrlKey) return;
+        if (event.target?.closest?.('textarea, select, input[type="range"], .code-editor')) return;
+        const max = editorBody.scrollHeight - editorBody.clientHeight;
+        if (max <= 1) return;
+        const step = event.deltaMode === 1
+          ? event.deltaY * 18
+          : event.deltaMode === 2
+            ? event.deltaY * editorBody.clientHeight
+            : event.deltaY;
+        const next = clamp(editorBody.scrollTop + step, 0, max);
+        if (next !== editorBody.scrollTop) {
+          editorBody.scrollTop = next;
+          event.preventDefault();
+        }
+      }, { passive: false });
+    }
 
     // 顶栏
     $('#themeBtn').addEventListener('click', () => {
@@ -4916,11 +4984,38 @@
     });
   }
 
+  function bindExternalLinkGuard() {
+    if (state.linkGuardBound) return;
+    state.linkGuardBound = true;
+    document.addEventListener('click', (event) => {
+      const link = event.target?.closest?.('a[href]');
+      if (!link) return;
+      const href = link.getAttribute('href') || '';
+      if (!/^(https?:)?\/\//i.test(href)) return;
+      if (!isWallpaperMode()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      toast('壁纸模式下不打开外部链接；请在浏览器里打开', 'err');
+    }, true);
+    const nativeOpen = window.open.bind(window);
+    window.open = (...args) => {
+      if (isWallpaperMode()) {
+        toast('壁纸模式下不打开外部链接；请在浏览器里打开', 'err');
+        return null;
+      }
+      return nativeOpen(...args);
+    };
+  }
+
   function doSearch(e) {
     e.preventDefault();
     const input = $('#searchInput');
     const q = input.value.trim();
     if (!q) return;
+    if (isWallpaperMode()) {
+      toast('壁纸模式下不跳转搜索页；请在浏览器里搜索', 'err');
+      return;
+    }
     if (/^https?:\/\//i.test(q)) { window.location.href = q; return; }
     if (!/\s/.test(q) && /^[\w.-]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(q)) {
       window.location.href = `https://${q}`;
