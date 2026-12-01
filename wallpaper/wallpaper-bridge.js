@@ -384,8 +384,7 @@
 
   function applyLyricsView(raw) {
     state.lyricsView = normalizeLyricsView(raw);
-    // 环境歌词需要独立可见 否则会和其他组件一起被待机隐藏
-    const independent = state.lyricsView.independent || state.lyricsView.ambient;
+    const independent = state.lyricsView.independent;
     body.classList.toggle('lyrics-independent', independent);
     body.classList.toggle('lyrics-ambient-enabled', state.lyricsView.ambient);
     scheduleAmbient();
