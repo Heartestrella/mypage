@@ -51,8 +51,10 @@ function writeInstallGuide() {
    http://127.0.0.1:17321/?token=...
 3. 在壁纸属性里把「快捷方式 / 壁纸库助手地址」填成这个地址；Token 会从 URL 自动读取。
 4. 壁纸底部系统媒体长条右侧的上一首 / 播放暂停 / 下一首会通过 companion 发送 Windows 媒体键；需要 companion 在运行。
-5. 壁纸设置里不能输入文字时，点右下角「⌨ 输入」使用屏幕键盘；粘贴按钮会通过 companion 读取剪贴板。
+5. 壁纸设置里不能输入文字时，点右下角「⌨ 输入」使用屏幕键盘；粘贴按钮优先通过 companion 读取剪贴板，浏览器剪贴板只做回退。
 6. 不想用桌面 Dock 时，把「显示桌面快捷方式 Dock」关掉；媒体控制仍可使用。
+7. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
+   wallpaper64.exe -control applyProperties -properties RAW~({"shortcutsurl":"http://127.0.0.1:17321/?token=...","shortcutstoken":"...","backgroundtype":"video","backgroundurl":"C:/path/to/bg.webm"})~END
 
 三、界面与背景
 - 左侧栏可收缩，页面列表支持多个主页面；设置入口在侧栏底部。
@@ -63,6 +65,7 @@ function writeInstallGuide() {
 -「任务栏安全区」默认自动读取 Windows 任务栏高度；侧栏、Dock、状态条、播放条、Toast 和设置窗会停在任务栏上方。自动值不合适时可在 外观 → 任务栏安全区 手动调 0–120px。
 - Web 壁纸的视频背景只保证 WebM / OGV / OGG；MP4、MOV、MKV 等格式不能直接播放（文件选择器也可能直接过滤掉）。可先用 ffmpeg 转成 WebM：
   ffmpeg -i input.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -c:a libopus output.webm
+- 本地路径背景需要 companion 运行：WE 的 CEF 直接播放 file:/// 视频会报 Format error；0.3.9 会自动把本地 WebM/OGV/图片改写成 companion 的 /media-file 流式地址。
 
 四、壁纸库快速选择（需要 companion）
 1. 保持 companion 运行，复制它打印的带 token 地址。
@@ -163,7 +166,12 @@ function main() {
 
   if (!skipZip) {
     fs.rmSync(zipPath, { force: true });
-    execFileSync('zip', ['-qr', zipPath, projectName], { cwd: buildRoot, stdio: 'inherit' });
+    if (process.platform === 'win32') {
+      // Windows 10+ 自带 bsdtar；比 .NET ZipFile 更可靠地把路径写成标准 /
+      execFileSync('tar.exe', ['-a', '-c', '-f', zipPath, '-C', buildRoot, projectName], { stdio: 'inherit' });
+    } else {
+      execFileSync('zip', ['-qr', zipPath, projectName], { cwd: buildRoot, stdio: 'inherit' });
+    }
     log(`导入包：${zipPath}`);
   }
   log(`项目目录：${projectDir}`);

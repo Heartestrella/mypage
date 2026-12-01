@@ -118,6 +118,14 @@ dist/go-homepage-wallpaper-0.3.8.zip
 - `.github/workflows/build-wallpaper.yml`：在 `wallpaper` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
 
+### 0.3.9 修复
+
+- **本地 WebM 真正可播**：真实 WE 测试确认 CEF 直接加载 `file:///C:/...output.webm` 会报 `MEDIA_ELEMENT_ERROR: Format error`。companion 新增 `GET /media-file?path=...`，用 `http.ServeContent` 支持 Range 流式转发本地 WebM/OGV/图片；`mediaUrl()` 自动把绝对路径改写成 companion 地址。HTTP 直链不受影响。
+- **粘贴优先 companion**：CEF 的 `navigator.clipboard.readText()` 在 `file://` 页面可能一直 pending；壁纸模式改为先请求 companion `/clipboard`，浏览器剪贴板只做 700ms 超时回退。实测粘贴可把剪贴板内容追加到设置输入框。
+- **属性 token 兼容**：`companionBase()` 会同时检查 `shortcutsurl` 和设置里的壁纸库地址，优先选带 token 的一项，避免 WE 用项目默认值启动时丢 token。
+- **属性应用**：`-control openWallpaper -file` 会按项目默认值加载，不一定带 `wproperties`；运行中可用 `wallpaper64.exe -control applyProperties -properties RAW~({...})~END` 动态应用背景地址、token 等属性。
+- **版本**：壁纸包升至 0.3.9。
+
 ### 0.3.8 修复
 
 - **系统媒体控制**：companion 新增 `POST /media`，用 Windows 媒体键控制当前 SMTC 会话；壁纸底部媒体长条增加上一首 / 播放暂停 / 下一首按钮，不再只是只读展示。

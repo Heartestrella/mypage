@@ -30,7 +30,7 @@ import (
 	"time"
 )
 
-const version = "0.3.8"
+const version = "0.3.9"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -101,6 +101,7 @@ func main() {
 	mux.HandleFunc("/wallpaper-media", s.handleWallpaperMedia)
 	mux.HandleFunc("/media", s.handleMedia)
 	mux.HandleFunc("/clipboard", s.handleClipboard)
+	mux.HandleFunc("/media-file", s.handleMediaFile)
 
 	log.Printf("go-homepage companion %s", version)
 	log.Printf("listening on http://%s", *addr)
@@ -395,6 +396,7 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.ToLower(strings.TrimSpace(req.Action))
+	log.Printf("media action: %s", action)
 	if err := sendMediaAction(action); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
@@ -434,6 +436,60 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 		text = text[:256*1024]
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "text": text})
+}
+
+func (s *Server) handleMediaFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET or HEAD only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
+		return
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("path"))
+	if raw == "" || len(raw) > 4096 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "path required"})
+		return
+	}
+	clean := filepath.Clean(raw)
+	if !filepath.IsAbs(clean) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "absolute path required"})
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(clean))
+	contentType := map[string]string{
+		".webm": "video/webm",
+		".ogv":  "video/ogg",
+		".ogg":  "video/ogg",
+		".png":  "image/png",
+		".jpg":  "image/jpeg",
+		".jpeg": "image/jpeg",
+		".gif":  "image/gif",
+		".webp": "image/webp",
+		".avif": "image/avif",
+		".bmp":  "image/bmp",
+		".svg":  "image/svg+xml",
+	}[ext]
+	if contentType == "" {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "unsupported media type"})
+		return
+	}
+	f, err := os.Open(clean)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "file not found"})
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "file not found"})
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 }
 
 func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {

@@ -1623,18 +1623,27 @@
     const proxy = state.wpKeyboardTarget;
     if (!proxy) return;
     let text = '';
-    try {
-      if (navigator.clipboard?.readText) text = await navigator.clipboard.readText();
-    } catch (_) { /* 回退到 companion */ }
-    if (!text) {
+    // Wallpaper Engine 的 CEF 里 navigator.clipboard.readText() 可能一直
+    // pending（没有权限提示），壁纸模式优先走 companion，避免点粘贴没反应。
+    if (wallpaperFormsActive()) {
       const url = companionEndpoint('/clipboard');
       if (url) {
         try {
           const res = await fetch(url, { cache: 'no-store' });
           const data = await res.json();
           text = String(data.text || '');
-        } catch (_) { /* ignore */ }
+        } catch (_) { /* 回退到浏览器剪贴板 */ }
       }
+    }
+    if (!text) {
+      try {
+        if (navigator.clipboard?.readText) {
+          text = await Promise.race([
+            navigator.clipboard.readText(),
+            new Promise((resolve) => window.setTimeout(() => resolve(''), 700)),
+          ]);
+        }
+      } catch (_) { /* ignore */ }
     }
     if (!text) {
       toast('剪贴板为空，或 companion 服务未运行', 'err');
@@ -1901,7 +1910,7 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.3.8';
+      state.version = '0.3.9';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -2107,9 +2116,32 @@
   // =========================================================
   // 背景：主题渐变 / 图片 / 视频
   // =========================================================
+  function localMediaPath(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^[a-zA-Z]:[\\/]/.test(s)) return s;
+    if (s.startsWith('\\\\')) return s;
+    if (/^file:\/\//i.test(s)) {
+      try {
+        const u = new URL(s);
+        if (u.protocol === 'file:' && !u.host) {
+          return decodeURIComponent(u.pathname).replace(/^\/+/, '');
+        }
+      } catch (_) { /* ignore */ }
+    }
+    return '';
+  }
+
   function mediaUrl(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
+    const local = localMediaPath(s);
+    if (local && /\.(webm|ogv|ogg|png|jpe?g|gif|webp|avif|bmp|svg)(?:[?#]|$)/i.test(local)) {
+      // Wallpaper Engine 的 CEF 不允许页面直接播放 file:/// 视频（会报
+      // MEDIA_ELEMENT_ERROR: Format error），本地媒体统一由 companion 流式转发。
+      const proxied = companionEndpoint('/media-file', { path: local });
+      if (proxied) return proxied;
+    }
     if (/^[a-zA-Z]:[\\/]/.test(s)) return `file:///${s.replace(/\\/g, '/')}`;
     if (s.startsWith('\\\\')) return `file://${s.replace(/\\/g, '/')}`;
     return s;
@@ -2139,8 +2171,13 @@
     if (!hostToken && hostRaw) {
       try { hostToken = new URL(hostRaw, location.href).searchParams.get('token') || ''; } catch (_) { /* ignore */ }
     }
-    // 壁纸属性只填了默认地址、但设置里有带 token 的地址时，优先用设置里的。
-    const raw = (!hostRaw || (!hostToken && cfgRaw)) ? (cfgRaw || hostRaw) : hostRaw;
+    // 壁纸属性只填了默认地址、但设置里有带 token 的地址时，优先用带 token 的。
+    // WE 的 -control openWallpaper 会按项目默认值启动，wproperties 里的
+    // shortcutsurl/shortcutstoken 不一定被带进来，所以两个来源都要找 token。
+    const candidates = [hostRaw, cfgRaw].filter(Boolean);
+    let raw = candidates.find((item) => {
+      try { return Boolean(new URL(item, location.href).searchParams.get('token')); } catch (_) { return false; }
+    }) || hostRaw || cfgRaw;
     if (!raw) return null;
     let u = null;
     try { u = new URL(raw, location.href); } catch (_) { return null; }
