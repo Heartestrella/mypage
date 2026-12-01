@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "mypage 官方插件列表",
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "plugins": [
     {
       "id": "github",
@@ -342,6 +342,56 @@
       "official": true,
       "engine": "js",
       "options": {
+        "refresh": 3600
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "timestamp",
+      "name": "时间戳转换",
+      "description": "10 位 / 13 位时间戳与日期互转 按 IANA 时区显示",
+      "icon": "clock",
+      "size": "medium",
+      "url": "./plugins/timestamp.js",
+      "options": {
+        "timestamp": "",
+        "timezone": "Asia/Shanghai",
+        "refresh": 60
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "codec",
+      "name": "编解码工具箱",
+      "description": "Base64 / URL / HTML 实体编解码 纯本地处理",
+      "icon": "code",
+      "size": "medium",
+      "url": "./plugins/codec.js",
+      "options": {
+        "mode": "base64-encode",
+        "text": "hello, go-homepage",
+        "refresh": 3600
+      }
+    },
+    {
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js",
+      "id": "color",
+      "name": "颜色转换",
+      "description": "HEX / RGB / HSL 互转 附同色系与对比度",
+      "icon": "theme",
+      "size": "medium",
+      "url": "./plugins/color.js",
+      "options": {
+        "color": "#7AA2F7",
         "refresh": 3600
       }
     }

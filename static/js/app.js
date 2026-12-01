@@ -345,6 +345,27 @@
       icon: '{ }',
       options: { text: '{"hello":"world","items":[1,2,3]}', refresh: 3600 },
     },
+    {
+      name: '时间戳转换',
+      description: '10 位 / 13 位时间戳与日期互转 按 IANA 时区显示 ',
+      url: './plugins/timestamp.js',
+      icon: 'clock',
+      options: { timestamp: '', timezone: 'Asia/Shanghai', refresh: 60 },
+    },
+    {
+      name: '编解码工具箱',
+      description: 'Base64 / URL / HTML 实体编解码 纯本地处理 ',
+      url: './plugins/codec.js',
+      icon: 'code',
+      options: { mode: 'base64-encode', text: 'hello, go-homepage', refresh: 3600 },
+    },
+    {
+      name: '颜色转换',
+      description: 'HEX / RGB / HSL 互转 附同色系与对比度 ',
+      url: './plugins/color.js',
+      icon: 'theme',
+      options: { color: '#7AA2F7', refresh: 3600 },
+    },
   ];
 
   const STATIC_PRESETS = [
@@ -631,23 +652,29 @@
         return next;
       });
 
+    // 0.3.x 早期把页码图标当两个字符的符号存；现在图标是 SVG 名称（grid/bookmark…），
+    // 继续 slice(0, 2) 会把 bookmark 截成 bo，侧栏只剩两个字母。这里同时迁移旧值。
+    const LEGACY_PAGE_ICONS = { gr: 'grid', bo: 'bookmark', se: 'search', st: 'star', ca: 'calendar', rs: 'rss', gl: 'globe', co: 'code' };
     let pages = [];
     if (Array.isArray(cfg && cfg.pages)) {
       pages = cfg.pages
         .filter((p) => p && typeof p === 'object')
-        .map((p, i) => ({
-          id: String(p.id || `page-${i + 1}`).replace(/[^\w-]/g, '') || `page-${i + 1}`,
-          name: String(p.name || `页面 ${i + 1}`).slice(0, 28),
-          icon: String(p.icon || '◫').slice(0, 2),
-          widgets: cleanWidgets(p.widgets),
-        }));
+        .map((p, i) => {
+          const rawIcon = String(p.icon || 'grid').trim();
+          return {
+            id: String(p.id || `page-${i + 1}`).replace(/[^\w-]/g, '') || `page-${i + 1}`,
+            name: String(p.name || `页面 ${i + 1}`).slice(0, 28),
+            icon: (LEGACY_PAGE_ICONS[rawIcon] || rawIcon).slice(0, 24),
+            widgets: cleanWidgets(p.widgets),
+          };
+        });
     }
 
     if (!pages.length) {
       pages = [{
         id: 'home',
         name: '主页',
-        icon: '⌂',
+        icon: 'grid',
         widgets: cleanWidgets(cfg && cfg.widgets),
       }];
     }
@@ -715,7 +742,11 @@
       const raw = localStorage.getItem(STORE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.widgets)) return normalizeConfig(parsed);
+        // schema 2 允许只存 pages（顶层 widgets 是可选的镜像）。只认顶层 widgets
+        // 会把合法的 pages-only 配置静默丢弃并回退到默认布局。
+        const hasWidgets = Array.isArray(parsed?.widgets)
+          || (Array.isArray(parsed?.pages) && parsed.pages.some((p) => p && Array.isArray(p.widgets)));
+        if (parsed && hasWidgets) return normalizeConfig(parsed);
       }
     } catch (_) { /* ignore */ }
     return normalizeConfig(DEFAULT_CONFIG);
@@ -2019,6 +2050,7 @@
         switchTab('style');
       }
       window.addEventListener('resize', debounce(() => {
+        applySidebarState();
         updateGridCols();
         applyTaskbarInset();
       }, 120));
@@ -2181,7 +2213,10 @@
   }
 
   function applySidebarState() {
-    const collapsed = Boolean(state.config?.ui?.sidebarCollapsed);
+    // 窄屏时侧栏会变成顶部横向条 此时不能再套用桌面端的折叠宽度
+    // 否则会出现 72px 宽但内容横排的畸形布局
+    const narrow = window.innerWidth <= 960;
+    const collapsed = !narrow && Boolean(state.config?.ui?.sidebarCollapsed);
     document.documentElement.dataset.rail = collapsed ? 'collapsed' : 'expanded';
     const btn = $('#railCollapse');
     if (btn) {
@@ -2668,10 +2703,10 @@
     const width = window.innerWidth;
     // 侧栏可收缩；设置窗是浮层 不再挤占主区宽度 
     const collapsed = Boolean(state.config?.ui?.sidebarCollapsed);
-    const rail = width > 960 ? (collapsed ? 76 : 232) : 0;
+    const rail = width > 960 ? (collapsed ? 72 : 232) : 0;
     const pad = width > 1200 ? 40 : width > 960 ? 32 : 24;
     const avail = width - rail - pad;
-    const fullAvail = width - (width > 960 ? (collapsed ? 76 : 232) : 0) - pad;
+    const fullAvail = width - (width > 960 ? (collapsed ? 72 : 232) : 0) - pad;
     const maxByWidth = fullAvail < 520 ? 1 : fullAvail < 900 ? 2 : fullAvail < 1180 ? 3 : fullAvail < 1500 ? 4 : fullAvail < 1800 ? 5 : 8;
     const fit = Math.max(1, Math.floor((avail + 12) / (172 + 12)));
     const max = Math.min(maxByWidth, fit);
@@ -4213,6 +4248,16 @@
     if (durEl) durEl.textContent = dur ? fmtClock(dur) : '--:--';
   }
 
+  function refreshDockLyricsLayout() {
+    const run = () => {
+      if (lyricInst && typeof lyricInst.refresh === 'function') {
+        try { lyricInst.refresh(); } catch (_) { /* ignore */ }
+      }
+    };
+    requestAnimationFrame(run);
+    setTimeout(run, 260);
+  }
+
   function setDockLyricsMode(mode) {
     if (!dockEl) return;
     const panel = dockEl.querySelector('[data-pd-lyrics]');
@@ -4227,6 +4272,8 @@
       btn.setAttribute('aria-label', btn.title);
       btn.setAttribute('aria-pressed', full ? 'true' : 'false');
     }
+    // 尺寸变化后重新按当前播放位置居中；只切 class 不会触发歌词实例重算
+    refreshDockLyricsLayout();
   }
 
   function toggleDockLyricsMode() {
@@ -4251,6 +4298,7 @@
       lyricSeq += 1;
       if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } lyricInst = null; }
     }
+    if (open) refreshDockLyricsLayout();
   }
 
   const LRC_CREDIT_LABELS = new Set([
@@ -4341,7 +4389,8 @@
   }
 
   // 统一歌词同步：不依赖 Lyrica 的 play/seeked 启动时机 也不使用 10ms/120ms
-  // 定时器 播放时用 10fps 的 rAF 检查行号 暂停时只靠 timeupdate/seeked 
+  // 定时器 播放时用 10fps 的 rAF 检查行号 暂停时只靠 timeupdate/seeked
+  // 全屏切换/窗口缩放会改变可视高度 必须重新居中 否则行号变了但滚动位置还是旧的
   function renderDockLyricLines(box, rawLines, st) {
     const lines = rawLines.slice().sort((a, b) => a.time - b.time);
     const bilingual = lines.some((line) => line.trans);
@@ -4356,8 +4405,9 @@
     let raf = 0;
     let lastFrame = 0;
     let disposed = false;
+    let resizeObserver = null;
 
-    const apply = (forceScroll = false) => {
+    const scrollToActive = (forceScroll = false) => {
       if (disposed) return;
       const current = Math.max(0, Number(st.audio.currentTime) || 0);
       const idx = lyricIndexAt(lines, current);
@@ -4378,48 +4428,64 @@
       const panel = box.closest('[data-pd-lyrics]');
       if (disposed || !box.isConnected || (panel && panel.hidden)) return;
       if (ts - lastFrame >= 100) {
-        apply(false);
+        scrollToActive(false);
         lastFrame = ts;
       }
       if (!st.audio.paused) raf = requestAnimationFrame(tick);
     };
     const start = () => {
-      if (disposed || raf || st.audio.paused) return;
+      if (disposed || raf) return;
       lastFrame = performance.now() - 100;
       raf = requestAnimationFrame(tick);
     };
-    const onTime = () => apply(false);
-    const onSeek = () => apply(true);
-    const onPlay = () => { apply(true); start(); };
+    const onTime = () => scrollToActive(false);
+    const onSeek = () => scrollToActive(true);
+    const onPlay = () => { scrollToActive(true); start(); };
     const onPause = () => {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
-      apply(true);
+      scrollToActive(true);
     };
     st.audio.addEventListener('timeupdate', onTime);
+    st.audio.addEventListener('seeking', onSeek);
     st.audio.addEventListener('seeked', onSeek);
+    st.audio.addEventListener('loadedmetadata', onSeek);
+    st.audio.addEventListener('canplay', onSeek);
+    st.audio.addEventListener('durationchange', onSeek);
     st.audio.addEventListener('play', onPlay);
+    st.audio.addEventListener('playing', onPlay);
     st.audio.addEventListener('pause', onPause);
     nodes.forEach((node, i) => {
       node.onclick = () => {
         if (disposed) return;
         st.audio.currentTime = lines[i].time;
-        apply(true);
+        scrollToActive(true);
       };
     });
-    apply(true);
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => scrollToActive(true));
+      resizeObserver.observe(box);
+    }
+    scrollToActive(true);
     start();
     const cleanup = () => {
       if (disposed) return;
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      if (resizeObserver) resizeObserver.disconnect();
       st.audio.removeEventListener('timeupdate', onTime);
+      st.audio.removeEventListener('seeking', onSeek);
       st.audio.removeEventListener('seeked', onSeek);
+      st.audio.removeEventListener('loadedmetadata', onSeek);
+      st.audio.removeEventListener('canplay', onSeek);
+      st.audio.removeEventListener('durationchange', onSeek);
       st.audio.removeEventListener('play', onPlay);
+      st.audio.removeEventListener('playing', onPlay);
       st.audio.removeEventListener('pause', onPause);
+      nodes.forEach((node) => { node.onclick = null; });
     };
-    lyricInst = { pause: cleanup, box };
+    lyricInst = { pause: cleanup, box, refresh: () => scrollToActive(true) };
   }
 
   async function fetchLyricText(url, kind) {
