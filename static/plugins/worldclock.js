@@ -3,7 +3,7 @@ export default {
   id: 'worldclock',
   name: '世界时钟',
   settings: [
-    { key: 'zones', label: '时区列表', type: 'textarea', default: 'Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York', hint: '用逗号或换行分隔 IANA 时区，例如 Asia/Shanghai' },
+    { key: 'zones', label: '时区列表', type: 'textarea', default: 'Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York', hint: '用逗号或换行分隔 IANA 时区 例如 Asia/Shanghai' },
   ],
   async run(ctx) {
     const started = performance.now();

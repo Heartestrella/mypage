@@ -10,7 +10,7 @@ export default {
     const raw = String(ctx.options.text || '').trim();
     const compact = ctx.options.__action === 'minify';
     if (!raw) {
-      return { view: 'text', text: '在设置里粘贴 JSON，保存后这里会显示格式化结果。', latencyMs: 0, updatedAt: Math.floor(Date.now() / 1000) };
+      return { view: 'text', text: '在设置里粘贴 JSON 保存后这里会显示格式化结果', latencyMs: 0, updatedAt: Math.floor(Date.now() / 1000) };
     }
     try {
       const value = JSON.parse(raw);

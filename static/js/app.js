@@ -13,6 +13,52 @@
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     }[c]));
 
+  // 图标全部使用 index.html 里的内联 SVG symbol 避免依赖系统 emoji 字体 
+  const ICON_NAMES = new Set([
+    'terminal', 'menu', 'theme', 'settings', 'chevron-left', 'chevron-right',
+    'plus', 'search', 'close', 'keyboard', 'music', 'play', 'pause', 'prev',
+    'next', 'refresh', 'edit', 'trash', 'warning', 'sun', 'moon', 'cloud',
+    'cloud-sun', 'cloud-rain', 'cloud-snow', 'cloud-fog', 'cloud-lightning',
+    'code', 'globe', 'video', 'bookmark', 'cpu', 'memory', 'disk', 'activity',
+    'clock', 'timer', 'calendar', 'rss', 'link', 'star', 'grid', 'storage',
+    'zap', 'currency', 'bitcoin', 'quote', 'arrow-up-right', 'circle', 'github',
+    'grip', 'check',
+  ]);
+  const GLYPH_ICONS = {
+    '☀': 'sun', '☀️': 'sun', '🌤': 'cloud-sun', '🌤️': 'cloud-sun', '⛅': 'cloud-sun',
+    '☁': 'cloud', '☁️': 'cloud', '🌫': 'cloud-fog', '🌫️': 'cloud-fog',
+    '🌦': 'cloud-rain', '🌦️': 'cloud-rain', '🌧': 'cloud-rain', '🌧️': 'cloud-rain',
+    '⛈': 'cloud-lightning', '⛈️': 'cloud-lightning', '🌨': 'cloud-snow', '🌨️': 'cloud-snow',
+    '❄': 'cloud-snow', '❄️': 'cloud-snow', '☃': 'cloud-snow', '☃️': 'cloud-snow',
+    '◌': 'circle', '∿': 'activity', '▣': 'storage', '↯': 'zap', '⌥': 'settings',
+    '☾': 'moon', '♫': 'music', '▶': 'play', '⏸': 'pause', '⏮': 'prev', '⏭': 'next',
+    '¤': 'currency', '₿': 'bitcoin', 'Y': 'github', '◉': 'circle', '◫': 'rss',
+    '◷': 'clock', '⌘': 'code', '◎': 'globe', '“': 'quote', '↗': 'arrow-up-right',
+    '◔': 'timer', '▤': 'calendar', '◈': 'star', '▷': 'video', '⌕': 'search',
+    '⌁': 'zap', '❯': 'terminal', '☰': 'menu', '◐': 'theme', '⚙': 'settings',
+    '✕': 'close', '«': 'chevron-left', '»': 'chevron-right', '＋': 'plus',
+    '⌨': 'keyboard', '↻': 'refresh', '✎': 'edit', '⚠': 'warning', '♪': 'music',
+    '{ }': 'code', '⌂': 'grid',
+  };
+
+  const PAGE_ICON_CYCLE = ['grid', 'bookmark', 'search', 'star', 'calendar', 'rss', 'globe', 'code'];
+
+  function icon(name, cls = '') {
+    const id = ICON_NAMES.has(name) ? name : 'circle';
+    return `<svg class="ui-icon${cls ? ` ${cls}` : ''}" aria-hidden="true" focusable="false"><use href="#i-${id}"></use></svg>`;
+  }
+
+  function glyphIcon(value) {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    if (ICON_NAMES.has(raw)) return icon(raw);
+    const bare = raw.replace(/\uFE0F/g, '');
+    const name = GLYPH_ICONS[raw] || GLYPH_ICONS[bare];
+    return name ? icon(name) : esc(raw);
+  }
+
+  const playPauseIcon = (playing) => icon(playing ? 'pause' : 'play');
+
   const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 
   const debounce = (fn, wait) => {
@@ -104,7 +150,7 @@
     ['large', '大（2 列）'],
     ['full', '整行'],
   ];
-  const ROW_H = 76;      // 窗口模式行高（px），与 CSS --row-h 保持一致
+  const ROW_H = 76;      // 窗口模式行高（px） 与 CSS --row-h 保持一致
   const WIN_MIN_H = 2;   // 窗口最小高度（行）
 
   const state = {
@@ -148,43 +194,43 @@
   const BUILTIN_PLUGINS = [
     {
       name: 'Hello 插件',
-      description: '最小插件示例，返回一组键值数据。',
+      description: '最小插件示例 返回一组键值数据 ',
       url: './plugins/hello.js',
       icon: '◌',
     },
     {
       name: '正弦波',
-      description: '在 Worker 里计算曲线，交给首页图表渲染器。',
+      description: '在 Worker 里计算曲线 交给首页图表渲染器 ',
       url: './plugins/sine.js',
       icon: '∿',
     },
     {
       name: '浏览器存储',
-      description: '读取 Storage API 的配额和占用，不是系统磁盘。',
+      description: '读取 Storage API 的配额和占用 不是系统磁盘 ',
       url: './plugins/storage.js',
       icon: '▣',
     },
     {
       name: 'npm 实时信息',
-      description: '通过 ctx.fetchJson 请求 CORS API 并提取字段。',
+      description: '通过 ctx.fetchJson 请求 CORS API 并提取字段 ',
       url: './plugins/npm.js',
       icon: '↯',
     },
     {
       name: 'GitHub 仓库',
-      description: 'stars / fork / issue / 最近提交 / 最新 Release，公共 API 免登录。',
+      description: 'stars / fork / issue / 最近提交 / 最新 Release 公共 API 免登录 ',
       url: './plugins/github.js',
       icon: '⌥',
     },
     {
       name: '农历 · 节气 · 倒计时',
-      description: '农历、二十四节气、自定义倒计时，纯前端计算。',
+      description: '农历、二十四节气、自定义倒计时 纯前端计算 ',
       url: './plugins/lunar.js',
       icon: '☾',
     },
     {
       name: '网易云歌单',
-      description: '填歌单链接或 ID 就能播放，Meting 免登录；设置项由插件自己声明。',
+      description: '填歌单链接或 ID 就能播放 Meting 免登录；设置项由插件自己声明 ',
       url: './plugins/music.js',
       icon: '♫',
       size: 'large',
@@ -192,7 +238,7 @@
     },
     {
       name: '播放器',
-      description: '通用音频播放器：填直链即可播放，支持 LRC 歌词和底部播放条。',
+      description: '通用音频播放器：填直链即可播放 支持 LRC 歌词和底部播放条 ',
       url: './plugins/player.js',
       icon: '▶',
       size: 'large',
@@ -200,63 +246,63 @@
     },
     {
       name: '汇率',
-      description: 'USD / CNY / EUR 等主要货币换算，currency-api 免密钥。',
+      description: 'USD / CNY / EUR 等主要货币换算 currency-api 免密钥 ',
       url: './plugins/exchange.js',
       icon: '¤',
       options: { base: 'USD', targets: 'CNY,JPY,EUR,GBP,HKD', amount: 1, refresh: 900 },
     },
     {
       name: '加密货币',
-      description: 'BTC / ETH / SOL / LINK 价格、24h 涨跌和市值。',
+      description: 'BTC / ETH / SOL / LINK 价格、24h 涨跌和市值 ',
       url: './plugins/crypto.js',
       icon: '₿',
       options: { ids: '90,80,48543,2751', limit: 3, refresh: 300 },
     },
     {
       name: 'Hacker News',
-      description: 'HN 首页头条、分数和评论数。',
+      description: 'HN 首页头条、分数和评论数 ',
       url: './plugins/hackernews.js',
       icon: 'Y',
       options: { limit: 8, minPoints: 0, refresh: 600 },
     },
     {
       name: 'GitHub 用户',
-      description: '仓库数、关注者、简介和加入时间。',
+      description: '仓库数、关注者、简介和加入时间 ',
       url: './plugins/github-user.js',
       icon: '◉',
       options: { refresh: 1800 },
     },
     {
       name: 'RSS 订阅',
-      description: '读取 RSS / Atom 订阅，列出最新文章。',
+      description: '读取 RSS / Atom 订阅 列出最新文章 ',
       url: './plugins/rss.js',
       icon: '◫',
       options: { url: 'https://sspai.com/feed', limit: 6, refresh: 600 },
     },
     {
       name: '世界时钟',
-      description: '按 IANA 时区显示当地时间，支持自定义时区列表。',
+      description: '按 IANA 时区显示当地时间 支持自定义时区列表 ',
       url: './plugins/worldclock.js',
       icon: '◷',
       options: { zones: 'Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York', refresh: 300 },
     },
     {
       name: '快捷链接',
-      description: '自定义快捷入口，每行「名称 | 地址 | 说明」，点击直达。',
+      description: '自定义快捷入口 每行「名称 | 地址 | 说明」 点击直达 ',
       url: './plugins/bookmarks.js',
       icon: '⌘',
       options: { refresh: 3600 },
     },
     {
       name: '公网 IP',
-      description: '查看公网 IP、归属地、运营商和时区，ipwho.is 免密钥。',
+      description: '查看公网 IP、归属地、运营商和时区 ipwho.is 免密钥 ',
       url: './plugins/ipinfo.js',
       icon: '◎',
       options: { refresh: 1800 },
     },
     {
       name: '每日一言',
-      description: 'hitokoto 随机句子，适合放在首页当一句轻量提醒。',
+      description: 'hitokoto 随机句子 适合放在首页当一句轻量提醒 ',
       url: './plugins/quote.js',
       icon: '“',
       size: 'small',
@@ -264,14 +310,14 @@
     },
     {
       name: 'GitHub 趋势',
-      description: '最近创建、star 增长快的 GitHub 仓库。',
+      description: '最近创建、star 增长快的 GitHub 仓库 ',
       url: './plugins/github-trending.js',
       icon: '↗',
       options: { days: 7, limit: 6, refresh: 1800 },
     },
     {
       name: '番茄钟',
-      description: '专注 / 休息计时，状态写入插件存储，刷新页面可继续。',
+      description: '专注 / 休息计时 状态写入插件存储 刷新页面可继续 ',
       url: './plugins/pomodoro.js',
       icon: '◔',
       size: 'small',
@@ -279,14 +325,14 @@
     },
     {
       name: '公共假期',
-      description: 'Nager.Date 公共假日，显示接下来的节日和倒计时。',
+      description: 'Nager.Date 公共假日 显示接下来的节日和倒计时 ',
       url: './plugins/holidays.js',
       icon: '▤',
       options: { country: 'CN', limit: 6, refresh: 86400 },
     },
     {
       name: '随机密码',
-      description: '本地生成高强度随机密码，可调长度和符号，不会上传。',
+      description: '本地生成高强度随机密码 可调长度和符号 不会上传 ',
       url: './plugins/password.js',
       icon: '⌘',
       size: 'small',
@@ -294,7 +340,7 @@
     },
     {
       name: 'JSON 格式化',
-      description: '本地美化 / 压缩 JSON，适合调试接口返回。',
+      description: '本地美化 / 压缩 JSON 适合调试接口返回 ',
       url: './plugins/json.js',
       icon: '{ }',
       options: { text: '{"hello":"world","items":[1,2,3]}', refresh: 3600 },
@@ -305,7 +351,7 @@
     {
       type: 'weather',
       name: '天气',
-      description: 'Open-Meteo 实况 + 5 日预报，浏览器直连',
+      description: 'Open-Meteo 实况 + 5 日预报 浏览器直连',
       defaultTitle: '天气',
       defaultSize: 'medium',
       defaultTtl: 900,
@@ -325,7 +371,7 @@
     {
       type: 'custom',
       name: '自定义 API',
-      description: '浏览器直接请求 JSON 接口，按点路径取值',
+      description: '浏览器直接请求 JSON 接口 按点路径取值',
       defaultTitle: '自定义数据',
       defaultSize: 'medium',
       defaultTtl: 60,
@@ -336,7 +382,7 @@
         ] },
         { key: 'headers', label: '请求头（JSON）', type: 'textarea', hint: '仅支持浏览器允许的请求头', placeholder: '{"Authorization":"Bearer xxx"}' },
         { key: 'body', label: '请求体（可选）', type: 'textarea' },
-        { key: 'fields', label: '提取字段', type: 'list', hint: '路径示例：data.list.0.name，数组长度用 #', columns: [
+        { key: 'fields', label: '提取字段', type: 'list', hint: '路径示例：data.list.0.name 数组长度用 #', columns: [
           { key: 'label', label: '显示名', placeholder: 'Stars' },
           { key: 'path', label: '路径', placeholder: 'stargazers_count' },
           { key: 'unit', label: '单位', placeholder: '★' },
@@ -349,7 +395,7 @@
     {
       type: 'chart',
       name: '图表 API',
-      description: '浏览器直连 JSON 接口，多序列面积 / 折线 / 柱状图',
+      description: '浏览器直连 JSON 接口 多序列面积 / 折线 / 柱状图',
       defaultTitle: '趋势',
       defaultSize: 'medium',
       defaultTtl: 60,
@@ -365,7 +411,7 @@
           { key: 'path', label: '路径', placeholder: 'hourly.temperature_2m' },
           { key: 'color', label: '颜色', placeholder: '#4099ff' },
         ] },
-        { key: 'labelsPath', label: 'X 轴标签路径（可选）', type: 'text', hint: '例如 hourly.time，留空则只显示点数', placeholder: 'hourly.time' },
+        { key: 'labelsPath', label: 'X 轴标签路径（可选）', type: 'text', hint: '例如 hourly.time 留空则只显示点数', placeholder: 'hourly.time' },
         { key: 'kind', label: '图表类型', type: 'select', default: 'area', options: [
           { value: 'area', label: '面积图' }, { value: 'line', label: '折线图' }, { value: 'bar', label: '柱状图' },
         ] },
@@ -379,7 +425,7 @@
     {
       type: 'bookmarks',
       name: '导航书签',
-      description: '按分组展示常用网站，纯前端渲染',
+      description: '按分组展示常用网站 纯前端渲染',
       defaultTitle: '常用导航',
       defaultSize: 'large',
       defaultTtl: 0,
@@ -389,7 +435,7 @@
           { key: 'group', label: '分组', placeholder: '开发' },
           { key: 'title', label: '名称', placeholder: 'GitHub' },
           { key: 'url', label: '地址', placeholder: 'https://github.com' },
-          { key: 'icon', label: '图标', placeholder: '🐙' },
+          { key: 'icon', label: '图标', placeholder: '图片地址或图标名' },
         ] },
         { key: 'columns', label: '每行列数', type: 'number', default: 3 },
       ],
@@ -409,26 +455,38 @@
     },
     {
       type: 'runtime',
-      name: '运行状态',
-      description: '页面 JS 堆、DOM、存储、资源和帧率估算',
-      defaultTitle: '运行状态',
+      name: '性能监控',
+      description: 'CPU 内存 磁盘 运行时长与壁纸帧率',
+      defaultTitle: '性能监控',
       defaultSize: 'medium',
-      defaultTtl: 60,
+      defaultTtl: 5,
       fields: [
-        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 60 },
+        { key: 'showCpu', label: '显示 CPU 占用', type: 'switch', default: true },
+        { key: 'showMemory', label: '显示内存占用', type: 'switch', default: true },
+        { key: 'showDisk', label: '显示系统盘占用', type: 'switch', default: true },
+        { key: 'showUptime', label: '显示运行时长', type: 'switch', default: true },
+        { key: 'showFps', label: '显示壁纸帧率', type: 'switch', default: true },
+        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 5 },
       ],
-      defaultOptions: { refresh: 60 },
+      defaultOptions: {
+        refresh: 5,
+        showCpu: true,
+        showMemory: true,
+        showDisk: true,
+        showUptime: true,
+        showFps: true,
+      },
     },
     {
       type: 'jsplugin',
       name: 'JS 插件',
-      description: '加载 ES module 插件，默认在 Web Worker 中执行',
+      description: '加载 ES module 插件 默认在 Web Worker 中执行',
       defaultTitle: 'JS 插件',
       defaultSize: 'medium',
       defaultTtl: 60,
       fields: [
-        { key: 'pluginUrl', label: '插件地址', type: 'text', hint: '同源 ES module，例如 ./plugins/sine.js', default: './plugins/sine.js' },
-        { key: 'pluginCode', label: '脚本内容（可选）', type: 'textarea', hint: '填写后优先于地址；ES module，需自带 export default' },
+        { key: 'pluginUrl', label: '插件地址', type: 'text', hint: '同源 ES module 例如 ./plugins/sine.js', default: './plugins/sine.js' },
+        { key: 'pluginCode', label: '脚本内容（可选）', type: 'textarea', hint: '填写后优先于地址；ES module 需自带 export default' },
         { key: 'runtime', label: '执行方式', type: 'select', default: 'worker', options: [
           { value: 'worker', label: 'Web Worker（推荐）' },
           { value: 'main', label: '页面主线程（兜底）' },
@@ -455,6 +513,11 @@
     componentOpacity: 1,
     idleFade: true,
     idleSeconds: 60,
+    lyrics: {
+      independent: true,
+      ambient: true,
+      ambientSeconds: 10,
+    },
     taskbarInset: 0,
     background: {
       mode: 'theme',
@@ -500,8 +563,11 @@
         options: { location: '南平', latitude: 26.64, longitude: 118.17, unit: 'celsius', fixture: './fixtures/weather.json', refresh: 900 },
       },
       {
-        id: 'runtime', type: 'runtime', title: '运行状态', size: 'medium',
-        options: { refresh: 60 },
+        id: 'runtime', type: 'runtime', title: '性能监控', size: 'medium',
+        options: {
+          refresh: 5, showCpu: true, showMemory: true, showDisk: true,
+          showUptime: true, showFps: true,
+        },
       },
       {
         id: 'npm', type: 'custom', title: 'ECharts 最新版', size: 'large',
@@ -554,7 +620,16 @@
     const types = new Set(STATIC_PRESETS.map((p) => p.type));
     const cleanWidgets = (list) => (Array.isArray(list) ? list : [])
       .filter((w) => w && types.has(w.type))
-      .map((w) => deepClone(w));
+      .map((w) => {
+        const next = deepClone(w);
+        if (next.type === 'runtime') {
+          if (!next.title || next.title === '运行状态') next.title = '性能监控';
+          const preset = STATIC_PRESETS.find((p) => p.type === 'runtime');
+          next.options = Object.assign({}, preset?.defaultOptions, next.options || {});
+          if (!next.options.refresh || Number(next.options.refresh) === 60) next.options.refresh = 5;
+        }
+        return next;
+      });
 
     let pages = [];
     if (Array.isArray(cfg && cfg.pages)) {
@@ -588,7 +663,7 @@
     const active = pages.find((p) => p.id === (cfg && cfg.activePage)) || pages[0];
     out.pages = pages;
     out.activePage = active.id;
-    // widgets 始终是当前页的别名，旧代码 / 旧组件操作不需要知道 pages 的存在。
+    // widgets 始终是当前页的别名 旧代码 / 旧组件操作不需要知道 pages 的存在 
     out.widgets = active.widgets;
     out.background = Object.assign(deepClone(DEFAULT_CONFIG.background), (cfg && cfg.background) || {});
     if (!['theme', 'image', 'video', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
@@ -600,6 +675,10 @@
     out.componentOpacity = clamp(Number.isFinite(Number(out.componentOpacity)) ? Number(out.componentOpacity) : 1, 0.2, 1);
     out.idleFade = out.idleFade !== false && out.idleFade !== 'false';
     out.idleSeconds = clamp(Number.isFinite(Number(out.idleSeconds)) ? Number(out.idleSeconds) : 60, 5, 3600);
+    out.lyrics = Object.assign(deepClone(DEFAULT_CONFIG.lyrics), (cfg && cfg.lyrics) || {});
+    out.lyrics.independent = out.lyrics.independent !== false && out.lyrics.independent !== 'false';
+    out.lyrics.ambient = out.lyrics.ambient !== false && out.lyrics.ambient !== 'false';
+    out.lyrics.ambientSeconds = clamp(Number.isFinite(Number(out.lyrics.ambientSeconds)) ? Number(out.lyrics.ambientSeconds) : 10, 3, 120);
     out.taskbarInset = clamp(Number.isFinite(Number(out.taskbarInset)) ? Number(out.taskbarInset) : 0, 0, 120);
     out.background.opacity = clamp(Number.isFinite(Number(out.background.opacity)) ? Number(out.background.opacity) : 0.72, 0, 1);
     out.background.blur = clamp(Number.isFinite(Number(out.background.blur)) ? Number(out.background.blur) : 0, 0, 40);
@@ -645,6 +724,7 @@
   function persistConfig() {
     syncActivePage();
     localStorage.setItem(STORE_KEY, JSON.stringify(state.config));
+    window.dispatchEvent(new CustomEvent('gh:lyrics-config', { detail: state.config.lyrics || {} }));
   }
 
   function loadSavedCss() {
@@ -894,43 +974,39 @@
   }
 
   async function fetchRuntime() {
-    const h = state.wallpaperHost;
-    if (h?.isWallpaper) {
-      const m = h.media || {};
-      const stateText = ['停止', '暂停', '播放'][Number(m.state)] || '未知';
-      const audio = Array.isArray(h.audio) ? h.audio : [];
-      return {
-        values: [
-          { label: '数据源', value: 'Wallpaper API' },
-          { label: '渲染帧率', value: h.fps ? `${h.fps} FPS` : '—' },
-          { label: '系统媒体', value: m.title || '未播放' },
-          { label: '播放状态', value: m.title ? stateText : '—' },
-          { label: '音频频段', value: audio.length ? '128 频段 · 已接入' : '未接入' },
-          { label: '视口', value: `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio || 1}x` },
-        ],
-        note: 'Wallpaper Engine 运行时数据，不经过 Go 后端',
-      };
+    const host = state.wallpaperHost;
+    let info = null;
+    const url = companionEndpoint('/sysinfo');
+    if (url) {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : 0;
+      try {
+        const res = await fetch(url, { cache: 'no-store', signal: ctrl?.signal });
+        if (res.ok) info = await res.json();
+      } catch (_) { /* companion 未运行或超时 */ }
+      finally { if (timer) clearTimeout(timer); }
     }
 
-    const nav = navigator;
-    const mem = performance.memory || null;
-    let storage = null;
-    try {
-      storage = await (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null);
-    } catch (_) { /* ignore */ }
-    const nodes = document.getElementsByTagName('*').length;
-    const resources = performance.getEntriesByType('resource').length;
-    const fps = await measureFps();
+    const hostFps = Number(host?.fps) || 0;
+    let fps = host?.isWallpaper ? hostFps : await measureFps();
+    if (!fps) fps = await measureFps();
+    const supported = Boolean(info && info.supported);
     return {
-      values: [
-        { label: 'JS 堆', value: mem ? `${fmtBytes(mem.usedJSHeapSize)} / ${fmtBytes(mem.jsHeapSizeLimit)}` : '此浏览器不提供' },
-        { label: 'DOM 节点', value: nodes.toLocaleString('zh-CN') },
-        { label: '存储占用', value: storage ? `${fmtBytes(storage.usage)} / ${fmtBytes(storage.quota)}` : '—' },
-        { label: '资源请求', value: `${resources} 个` },
-        { label: '页面帧率', value: fps == null ? '不可测' : `${fps} FPS` },
-        { label: 'CPU 线程', value: nav.hardwareConcurrency || '—' },
-      ],
-      note: '页面级估算，不是系统总占用',
+      supported,
+      cpuPercent: supported ? Number(info.cpuPercent) || 0 : null,
+      memPercent: supported ? Number(info.memPercent) || 0 : null,
+      memUsed: supported ? Number(info.memUsed) || 0 : 0,
+      memTotal: supported ? Number(info.memTotal) || 0 : 0,
+      diskPercent: supported ? Number(info.diskPercent) || 0 : null,
+      diskFree: supported ? Number(info.diskFree) || 0 : 0,
+      diskTotal: supported ? Number(info.diskTotal) || 0 : 0,
+      uptimeSeconds: supported ? Number(info.uptimeSeconds) || 0 : 0,
+      fps: Number.isFinite(fps) && fps > 0 ? fps : null,
+      fpsFromHost: hostFps > 0,
+      source: supported ? 'companion' : '',
+      note: supported
+        ? 'CPU 内存 磁盘来自 companion 系统 API 帧率优先取 Wallpaper Engine'
+        : 'companion 未运行 只保留帧率采样',
     };
   }
 
@@ -1114,7 +1190,7 @@
       case 'browser': return fetchBrowser(opts);
       case 'runtime': return fetchRuntime();
       case 'jsplugin': return fetchJsPlugin(opts);
-      default: throw new Error(`静态版不支持 ${w.type}，请改用天气 / 自定义 API / 图表 / 书签 / JS 插件`);
+      default: throw new Error(`静态版不支持 ${w.type} 请改用天气 / 自定义 API / 图表 / 书签 / JS 插件`);
     }
   }
 
@@ -1132,7 +1208,7 @@
     setTimeout(() => el.remove(), 2600);
   }
 
-  // 壁纸模式的 CEF 对原生 confirm 支持很差，统一走页面内确认框。
+  // 壁纸模式的 CEF 对原生 confirm 支持很差 统一走页面内确认框 
   function settleConfirm(ok) {
     const modal = $('#ghConfirm');
     if (modal) modal.hidden = true;
@@ -1165,9 +1241,9 @@
 
   // =========================================================
   // 壁纸模式的安全表单代理
-  // CEF 146 在部分 Windows 桌面合成路径里，平铺的原生 input/select/
-  // textarea 会触发 STATUS_ILLEGAL_INSTRUCTION。原生控件继续作为数据源，
-  // 但隐藏起来；用 div/button/contenteditable 代理交互和渲染。
+  // CEF 146 在部分 Windows 桌面合成路径里 平铺的原生 input/select/
+  // textarea 会触发 STATUS_ILLEGAL_INSTRUCTION 原生控件继续作为数据源 
+  // 但隐藏起来；用 div/button/contenteditable 代理交互和渲染 
   // =========================================================
   function wallpaperFormsActive() {
     return document.documentElement.classList.contains('we-wallpaper');
@@ -1494,7 +1570,7 @@
 
   // ------------------------------------------------------------------
   // 壁纸模式屏幕键盘：WE 只在“本地 URL + 隐藏桌面图标”时才实验性转发
-  // 物理键盘；这里给设置里的文本代理一个纯鼠标可用的兜底输入。
+  // 物理键盘；这里给设置里的文本代理一个纯鼠标可用的兜底输入 
   // ------------------------------------------------------------------
   const WP_KB_ROWS = [
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
@@ -1624,7 +1700,7 @@
     if (!proxy) return;
     let text = '';
     // Wallpaper Engine 的 CEF 里 navigator.clipboard.readText() 可能一直
-    // pending（没有权限提示），壁纸模式优先走 companion，避免点粘贴没反应。
+    // pending（没有权限提示） 壁纸模式优先走 companion 避免点粘贴没反应 
     if (wallpaperFormsActive()) {
       const url = companionEndpoint('/clipboard');
       if (url) {
@@ -1646,7 +1722,7 @@
       } catch (_) { /* ignore */ }
     }
     if (!text) {
-      toast('剪贴板为空，或 companion 服务未运行', 'err');
+      toast('剪贴板为空 或 companion 服务未运行', 'err');
       return;
     }
     if (!proxy._wpMultiline) text = text.replace(/[\r\n]+/g, ' ').trim();
@@ -1659,7 +1735,7 @@
     fab.type = 'button';
     fab.className = 'wp-keyboard-fab';
     fab.dataset.wpKbFab = '1';
-    fab.textContent = '⌨ 输入';
+    fab.innerHTML = `${icon('keyboard')} 输入`;
     fab.title = '打开屏幕键盘（壁纸模式）';
     fab.addEventListener('click', (event) => {
       event.preventDefault();
@@ -1708,8 +1784,8 @@
     if (!wallpaperFormsActive() || state.wallpaperFormsReady) return;
     state.wallpaperFormsReady = true;
     document.addEventListener('click', () => closeSafeMenus());
-    // 原生控件藏起来后，点 <label> 文本仍可能去触发隐藏控件；把焦点/开关
-    // 转交给代理，避免出现“看不到控件却改了值”的错位。
+    // 原生控件藏起来后 点 <label> 文本仍可能去触发隐藏控件；把焦点/开关
+    // 转交给代理 避免出现“看不到控件却改了值”的错位 
     document.addEventListener('click', (event) => {
       const label = event.target?.closest?.('label');
       if (!label || event.target.closest?.('[data-wp-proxy]')) return;
@@ -1761,7 +1837,7 @@
   }
 
   // =========================================================
-  // 待机隐藏：无操作 N 秒后只留背景，单击恢复
+  // 待机隐藏：无操作 N 秒后只留背景 单击恢复
   // =========================================================
   function idleEnabled() {
     return Boolean(state.config && state.config.idleFade !== false);
@@ -1845,6 +1921,21 @@
     if (value) value.textContent = `${idleSeconds()} 秒`;
   }
 
+  function syncLyricsControls() {
+    const cfg = state.config?.lyrics || DEFAULT_CONFIG.lyrics;
+    const independent = $('#cfgLyricsIndependent');
+    if (independent) independent.checked = cfg.independent !== false;
+    const ambient = $('#cfgLyricsAmbient');
+    if (ambient) ambient.checked = cfg.ambient !== false;
+    const seconds = $('#cfgLyricsAmbientSeconds');
+    if (seconds) {
+      seconds.value = String(cfg.ambientSeconds || 10);
+      seconds.disabled = cfg.ambient === false;
+    }
+    const value = $('#lyricsAmbientSecondsVal');
+    if (value) value.textContent = `${cfg.ambientSeconds || 10} 秒`;
+  }
+
   // =========================================================
   // 壁纸底部安全区：避免内容压在 Windows 任务栏下面
   // =========================================================
@@ -1896,7 +1987,7 @@
       state.bgVideoWarned = src;
       toast(
         isUnsupportedVideoUrl(src)
-          ? 'Wallpaper Engine Web 壁纸不支持 MP4/H.264，请转换为 WebM/OGV 后再试'
+          ? 'Wallpaper Engine Web 壁纸不支持 MP4/H.264 请转换为 WebM/OGV 后再试'
           : '背景视频加载失败；Web 壁纸仅支持 WebM/OGV',
         'err',
       );
@@ -1939,7 +2030,7 @@
         <div class="fatal">
           <h2>加载失败</h2>
           <p>${esc(err.message || '未知错误')}</p>
-          <p>请检查浏览器是否允许 localStorage，或刷新页面重试</p>
+          <p>请检查浏览器是否允许 localStorage 或刷新页面重试</p>
         </div>`;
     }
   }
@@ -1991,7 +2082,7 @@
     wrap.innerHTML = pages.map((p) => {
       const active = p.id === state.config.activePage;
       return `<button type="button" class="rail-item rail-page${active ? ' active' : ''}" data-page="${esc(p.id)}" title="${esc(p.name)}">
-        <span class="rail-ico" aria-hidden="true">${esc(p.icon || '◫')}</span>
+        <span class="rail-ico" aria-hidden="true">${glyphIcon(p.icon || 'grid')}</span>
         <span class="rail-text rail-page-name">${esc(p.name)}</span>
         <span class="rail-count">${(p.widgets || []).length}</span>
       </button>`;
@@ -2019,10 +2110,10 @@
     wrap.innerHTML = pages.map((p) => {
       const active = p.id === state.config.activePage;
       return `<div class="page-edit-row${active ? ' active' : ''}" data-page-id="${esc(p.id)}">
-        <input class="page-icon-input" data-page-icon value="${esc(p.icon || '◫')}" maxlength="2" aria-label="页面图标" spellcheck="false">
+        <button type="button" class="page-icon-btn" data-page-icon="${esc(p.icon || 'grid')}" title="更换页面图标" aria-label="更换页面图标">${glyphIcon(p.icon || 'grid')}</button>
         <input class="page-name-input" data-page-name value="${esc(p.name || '')}" aria-label="页面名称" spellcheck="false">
         <span class="page-edit-count">${(p.widgets || []).length}</span>
-        <button type="button" class="page-del" data-page-del title="删除页面" aria-label="删除页面">✕</button>
+        <button type="button" class="page-del" data-page-del title="删除页面" aria-label="删除页面">${icon('close')}</button>
       </div>`;
     }).join('');
     if (state.wallpaperFormsReady) {
@@ -2065,7 +2156,7 @@
     renderAll();
     renderPageEditor();
     if (state.editing) switchTab('pages');
-    toast('已新建页面，可在设置里改名');
+    toast('已新建页面 可在设置里改名');
   }
 
   function deletePage(id) {
@@ -2094,7 +2185,7 @@
     document.documentElement.dataset.rail = collapsed ? 'collapsed' : 'expanded';
     const btn = $('#railCollapse');
     if (btn) {
-      btn.textContent = collapsed ? '»' : '«';
+      btn.innerHTML = icon(collapsed ? 'chevron-right' : 'chevron-left');
       btn.title = collapsed ? '展开侧栏' : '收起侧栏';
       btn.setAttribute('aria-label', btn.title);
     }
@@ -2138,7 +2229,7 @@
     const local = localMediaPath(s);
     if (local && /\.(webm|ogv|ogg|png|jpe?g|gif|webp|avif|bmp|svg)(?:[?#]|$)/i.test(local)) {
       // Wallpaper Engine 的 CEF 不允许页面直接播放 file:/// 视频（会报
-      // MEDIA_ELEMENT_ERROR: Format error），本地媒体统一由 companion 流式转发。
+      // MEDIA_ELEMENT_ERROR: Format error） 本地媒体统一由 companion 流式转发 
       const proxied = companionEndpoint('/media-file', { path: local });
       if (proxied) return proxied;
     }
@@ -2152,8 +2243,8 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
-  // Wallpaper Engine 属性里的“背景类型”默认是 theme；只填了背景地址时，
-  // 按扩展名推断，避免 WebM 地址因为类型仍是 theme 而被忽略。
+  // Wallpaper Engine 属性里的“背景类型”默认是 theme；只填了背景地址时 
+  // 按扩展名推断 避免 WebM 地址因为类型仍是 theme 而被忽略 
   function inferBackgroundMode(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
@@ -2162,7 +2253,7 @@
     return '';
   }
 
-  // 壁纸库通过本地 companion 提供；地址与 token 默认复用快捷方式助手。
+  // 壁纸库通过本地 companion 提供；地址与 token 默认复用快捷方式助手 
   function companionBase() {
     const props = state.wallpaperHost?.props || {};
     const hostRaw = String(props.shortcutsurl || '').trim();
@@ -2171,9 +2262,9 @@
     if (!hostToken && hostRaw) {
       try { hostToken = new URL(hostRaw, location.href).searchParams.get('token') || ''; } catch (_) { /* ignore */ }
     }
-    // 壁纸属性只填了默认地址、但设置里有带 token 的地址时，优先用带 token 的。
-    // WE 的 -control openWallpaper 会按项目默认值启动，wproperties 里的
-    // shortcutsurl/shortcutstoken 不一定被带进来，所以两个来源都要找 token。
+    // 壁纸属性只填了默认地址、但设置里有带 token 的地址时 优先用带 token 的 
+    // WE 的 -control openWallpaper 会按项目默认值启动 wproperties 里的
+    // shortcutsurl/shortcutstoken 不一定被带进来 所以两个来源都要找 token 
     const candidates = [hostRaw, cfgRaw].filter(Boolean);
     let raw = candidates.find((item) => {
       try { return Boolean(new URL(item, location.href).searchParams.get('token')); } catch (_) { return false; }
@@ -2299,7 +2390,7 @@
     if (libCurrent) {
       libCurrent.textContent = bg.source === 'library' && bg.libraryId
         ? `当前壁纸库背景：${bg.libraryTitle || bg.libraryId}（${bg.libraryKind === 'video' ? '视频' : '封面图'}）`
-        : '尚未从壁纸库选择背景。';
+        : '尚未从壁纸库选择背景 ';
     }
     const urlField = $('#bgUrlField');
     if (urlField) urlField.hidden = mode === 'theme' || mode === 'none';
@@ -2324,7 +2415,7 @@
     } else if (lib.error) {
       statusEl.textContent = lib.error;
     } else if (!items.length) {
-      statusEl.textContent = q ? '没有匹配的壁纸。' : '壁纸库是空的，或 companion 找不到 Wallpaper Engine 目录。';
+      statusEl.textContent = q ? '没有匹配的壁纸 ' : '壁纸库是空的 或 companion 找不到 Wallpaper Engine 目录 ';
     } else {
       statusEl.textContent = `找到 ${items.length} 张可用的壁纸背景${q ? '（已筛选）' : ''}`;
     }
@@ -2344,7 +2435,7 @@
     const url = companionEndpoint('/wallpapers', refresh ? { refresh: 1 } : {});
     if (!url) {
       state.library.loading = false;
-      state.library.error = '没有可用的 companion 地址。请先启动 companion，并在下方填入带 token 的地址。';
+      state.library.error = '没有可用的 companion 地址 请先启动 companion 并在下方填入带 token 的地址 ';
       renderLibraryGrid();
       return;
     }
@@ -2425,7 +2516,7 @@
   function renderAbout() {
     const wrap = $('#aboutGrid');
     if (!wrap) return;
-    // 设置没打开，或当前不在“关于”页时不必每 2 秒重建一遍 DOM。
+    // 设置没打开 或当前不在“关于”页时不必每 2 秒重建一遍 DOM 
     if (!state.editing || $('.tab.active')?.dataset.tab !== 'about') return;
     const h = state.wallpaperHost || null;
     const m = h?.media || {};
@@ -2442,7 +2533,7 @@
       ['播放状态', m.title ? stateText : '—'],
       ['音频可视化', isWallpaper ? '128 频段 · Wallpaper API' : '浏览器预览'],
       ['版本', `v${state.version || '1.0.0'}`],
-      ['说明', isWallpaper ? '不经过 Go 后端；主机数据来自壁纸 API' : '静态页，无 Go 后端'],
+      ['说明', isWallpaper ? '不经过 Go 后端；主机数据来自壁纸 API' : '静态页 无 Go 后端'],
     ];
     wrap.innerHTML = rows.map(([k, v]) => `<div class="about-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
   }
@@ -2483,7 +2574,7 @@
     const hostActive = Boolean(host?.isWallpaper);
     const hostValue = hostActive ? Number(host?.props?.cardopacity) : NaN;
     const cfgValue = numberOr(state.config?.componentOpacity, 1);
-    // 属性仍用默认 0.78 时，允许设置里的值覆盖；属性被手动改过时以属性为准。
+    // 属性仍用默认 0.78 时 允许设置里的值覆盖；属性被手动改过时以属性为准 
     const hostCustom = Number.isFinite(hostValue) && Math.abs(hostValue - 0.78) > 0.001;
     return clamp(hostCustom ? hostValue : (cfgValue !== 1 ? cfgValue : (Number.isFinite(hostValue) ? hostValue : 1)), 0.2, 1);
   }
@@ -2523,7 +2614,10 @@
       window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     const btn = $('#themeBtn');
-    if (btn) btn.textContent = dark ? '☀' : '☾';
+    if (btn) {
+      btn.innerHTML = icon(dark ? 'sun' : 'moon');
+      btn.title = dark ? '切换到浅色主题' : '切换到深色主题';
+    }
     const rt = $('#railTheme');
     if (rt) rt.textContent = pref === 'auto' ? `auto · ${dark ? 'dark' : 'light'}` : pref;
     const meta = $('#cfgAccent');
@@ -2572,7 +2666,7 @@
 
   function updateGridCols() {
     const width = window.innerWidth;
-    // 侧栏可收缩；设置窗是浮层，不再挤占主区宽度。
+    // 侧栏可收缩；设置窗是浮层 不再挤占主区宽度 
     const collapsed = Boolean(state.config?.ui?.sidebarCollapsed);
     const rail = width > 960 ? (collapsed ? 76 : 232) : 0;
     const pad = width > 1200 ? 40 : width > 960 ? 32 : 24;
@@ -2592,7 +2686,7 @@
   }
 
   // =========================================================
-  // 窗口式布局：拖动标题栏移动，拖八向把手缩放，占格不重叠
+  // 窗口式布局：拖动标题栏移动 拖八向把手缩放 占格不重叠
   // =========================================================
   function intOr(v, d) {
     const n = parseInt(v, 10);
@@ -2650,7 +2744,7 @@
         if (!placed) { x = 0; y = 0; }
       }
       out.set(w.id, { x, y, w: rw, h: rh });
-      // 首次进入窗口模式时把落点写回配置，之后拖动只影响自己，别的窗口不会重排
+      // 首次进入窗口模式时把落点写回配置 之后拖动只影响自己 别的窗口不会重排
       if (w.x === undefined || w.x === null || w.y === undefined || w.y === null) {
         w.x = x; w.y = y;
       }
@@ -3083,9 +3177,9 @@
     const widgets = state.config?.widgets || [];
     if (!widgets.length) {
       grid.innerHTML = `<div class="page-empty">
-        <div class="page-empty-mark">＋</div>
+        <div class="page-empty-mark">${icon('plus')}</div>
         <div class="page-empty-title">这个页面还是空的</div>
-        <div class="page-empty-desc">在设置里添加组件，或从其他页面复制一份布局。</div>
+        <div class="page-empty-desc">在设置里添加组件 或从其他页面复制一份布局 </div>
         <button type="button" class="btn" data-empty-add>添加第一个组件</button>
       </div>`;
       const add = grid.querySelector('[data-empty-add]');
@@ -3121,9 +3215,9 @@
         <span class="card-title">${esc(w.title || presetOf(w.type)?.defaultTitle || w.type)}</span>
         <span class="card-tools">
           <span class="dot loading" data-dot></span>
-          <button class="mini-btn" data-act="refresh" title="刷新">↻</button>
-          <button class="mini-btn" data-act="edit" title="编辑">✎</button>
-          <button class="mini-btn" data-act="delete" title="删除">✕</button>
+          <button class="mini-btn" data-act="refresh" title="刷新">${icon('refresh')}</button>
+          <button class="mini-btn" data-act="edit" title="编辑">${icon('edit')}</button>
+          <button class="mini-btn" data-act="delete" title="删除">${icon('trash')}</button>
         </span>
       </header>
       <div class="card-body" data-body>
@@ -3171,7 +3265,7 @@
       bindPluginActions(body);
       setDot(dot, 'ok');
     } catch (err) {
-      body.innerHTML = `<div class="error-box"><span>⚠</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
+      body.innerHTML = `<div class="error-box"><span>${icon('warning')}</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
       setDot(dot, 'err');
     }
     state.updatedAt = Date.now();
@@ -3236,7 +3330,7 @@
     return `
       <div class="weather">
         <div class="weather-now">
-          <div class="weather-icon">${esc(d.icon)}</div>
+          <div class="weather-icon">${glyphIcon(d.icon)}</div>
           <div>
             <div class="weather-temp">${Math.round(d.temp)}<span>${esc(u)}</span></div>
             <div class="weather-desc">${esc(d.desc)} · ${esc(d.location)}</div>
@@ -3250,7 +3344,7 @@
         ${days.length ? `<div class="forecast">${days.map((x) => `
           <div class="fc">
             <span class="fc-day">${esc(x.weekday)}</span>
-            <span class="fc-ico">${esc(x.icon)}</span>
+            <span class="fc-ico">${glyphIcon(x.icon)}</span>
             <span class="fc-temp">${Math.round(x.min)}°/${Math.round(x.max)}°</span>
           </div>`).join('')}</div>` : ''}
         ${fallbackFoot(d)}
@@ -3438,7 +3532,7 @@
   function renderCustom(d) {
     if (!d) return '';
     const vals = d.values || [];
-    if (!vals.length) return '<div class="empty">未提取到字段，请检查路径</div>';
+    if (!vals.length) return '<div class="empty">未提取到字段 请检查路径</div>';
     return `
       <div class="kv-list">
         ${vals.map((v) => `
@@ -3704,7 +3798,7 @@
 
   function renderBookmarks(_data, w) {
     const links = (w?.options?.links || []).filter((l) => l && (l.url || l.title));
-    if (!links.length) return '<div class="empty">暂无书签，点右上角编辑添加</div>';
+    if (!links.length) return '<div class="empty">暂无书签 点右上角编辑添加</div>';
     const groups = new Map();
     for (const l of links) {
       const g = String(l.group || '常用').trim() || '常用';
@@ -3731,7 +3825,7 @@
       </div>`;
   }
 
-  // 链接没写协议时补 https://，否则 favicon 推导和跳转都会失效
+  // 链接没写协议时补 https:// 否则 favicon 推导和跳转都会失效
   function normalizeUrl(url) {
     const raw = String(url || '').trim();
     if (!raw) return '';
@@ -3755,13 +3849,13 @@
     if (raw && isImageIcon(raw)) {
       return `<img class="bm-fav" src="${esc(raw)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-letter="${letter}">`;
     }
-    if (raw) return `<span class="bm-emoji">${esc(raw)}</span>`;
+    if (raw) return `<span class="bm-emoji">${glyphIcon(raw)}</span>`;
 
     const host = hostOf(link?.url);
     if (!host) return `<span class="bm-letter">${letter}</span>`;
 
     const bare = host.replace(/^www\./, '');
-    // 依次尝试：站点自带的 favicon → DuckDuckGo → iowen（国内可达），都失败再退回首字母
+    // 依次尝试：站点自带的 favicon → DuckDuckGo → iowen（国内可达） 都失败再退回首字母
     const chain = [
       `https://icons.duckduckgo.com/ip3/${bare}.ico`,
       `https://api.iowen.cn/favicon/${bare}.png`,
@@ -3795,7 +3889,7 @@
     el.replaceWith(span);
   }
 
-  // 有些域名会一直挂着不响应，超时也要降级，否则图标位置空白
+  // 有些域名会一直挂着不响应 超时也要降级 否则图标位置空白
   const favTimers = new WeakMap();
   function armFavicon(el) {
     clearTimeout(favTimers.get(el));
@@ -3840,18 +3934,61 @@
       </div>`;
   }
 
-  function renderRuntime(d) {
-    const vals = (d && d.values) || [];
-    if (!vals.length) return '<div class="empty">暂无运行数据</div>';
+  function renderRuntime(d, w) {
+    const o = w?.options || {};
+    const has = Boolean(d && d.supported);
+    const pct = (v) => clamp(Number(v) || 0, 0, 100);
+    const show = (key) => o[key] !== false;
+    const items = [];
+
+    if (show('showCpu')) {
+      const value = has ? pct(d.cpuPercent) : 0;
+      items.push(`
+        <div class="perf-item">
+          <div class="perf-head"><span class="perf-label">${icon('cpu')} CPU</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
+          <div class="perf-track"><i class="perf-bar${value >= 85 ? ' is-hot' : value >= 65 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
+          <div class="perf-meta">${has ? '处理器总占用' : 'companion 未连接'}</div>
+        </div>`);
+    }
+    if (show('showMemory')) {
+      const value = has ? pct(d.memPercent) : 0;
+      items.push(`
+        <div class="perf-item">
+          <div class="perf-head"><span class="perf-label">${icon('memory')} 内存</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
+          <div class="perf-track"><i class="perf-bar${value >= 85 ? ' is-hot' : value >= 65 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
+          <div class="perf-meta">${has ? `${fmtBytes(d.memUsed)} / ${fmtBytes(d.memTotal)}` : 'companion 未连接'}</div>
+        </div>`);
+    }
+    if (show('showDisk')) {
+      const value = has ? pct(d.diskPercent) : 0;
+      items.push(`
+        <div class="perf-item">
+          <div class="perf-head"><span class="perf-label">${icon('disk')} 系统盘</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
+          <div class="perf-track"><i class="perf-bar${value >= 90 ? ' is-hot' : value >= 75 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
+          <div class="perf-meta">${has ? `${fmtBytes(d.diskFree)} 可用 / ${fmtBytes(d.diskTotal)}` : 'companion 未连接'}</div>
+        </div>`);
+    }
+    if (show('showUptime')) {
+      items.push(`
+        <div class="perf-item perf-plain">
+          <div class="perf-head"><span class="perf-label">${icon('clock')} 运行时长</span><b>${has ? esc(fmtUptime(d.uptimeSeconds)) : '--'}</b></div>
+          <div class="perf-meta">${has ? 'Windows 启动至今' : 'companion 未连接'}</div>
+        </div>`);
+    }
+    if (show('showFps')) {
+      const fps = Number(d?.fps);
+      items.push(`
+        <div class="perf-item perf-plain">
+          <div class="perf-head"><span class="perf-label">${icon('activity')} 壁纸帧率</span><b>${Number.isFinite(fps) && fps > 0 ? `${Math.round(fps)} FPS` : '--'}</b></div>
+          <div class="perf-meta">${d?.fpsFromHost ? 'Wallpaper Engine 渲染' : '页面帧率采样'}</div>
+        </div>`);
+    }
+
+    if (!items.length) return '<div class="empty">在组件设置里开启至少一项性能指标</div>';
+    const refresh = clamp(Number(o.refresh) || 5, 5, 3600);
     return `
-      <div class="kv-list runtime-kv">
-        ${vals.map((v) => `
-          <div class="kv">
-            <div class="kv-label">${esc(v.label)}</div>
-            <div class="kv-value">${esc(v.value)}</div>
-          </div>`).join('')}
-      </div>
-      <div class="data-foot"><span>${esc(d.note || '页面级估算')}</span><span>刷新时采样</span></div>`;
+      <div class="perf-grid">${items.join('')}</div>
+      <div class="data-foot"><span>${esc(d?.note || '')}</span><span>每 ${refresh}s 刷新</span></div>`;
   }
 
   // =========================================================
@@ -3872,7 +4009,7 @@
   function renderAudio(d) {
     const tracks = (Array.isArray(d?.tracks) ? d.tracks : []).filter((t) => t && t.url);
     if (!tracks.length) {
-      const why = d?.hint ? `：${esc(d.hint)}` : '，在设置里填歌单链接或 ID';
+      const why = d?.hint ? `：${esc(d.hint)}` : ' 在设置里填歌单链接或 ID';
       return `<div class="empty">没有可播放的曲目${why}</div>`;
     }
     const first = tracks[0];
@@ -3890,7 +4027,7 @@
       </ol>`;
     const art = first.cover
       ? `<img data-pl-cover src="${esc(first.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
-      : '<span class="pl-art-ph" data-pl-ph aria-hidden="true">♫</span>';
+      : `<span class="pl-art-ph" data-pl-ph aria-hidden="true">${icon('music')}</span>`;
     return `
       <div class="player" data-player>
         <div class="pl-art">${art}</div>
@@ -3901,9 +4038,9 @@
               <div class="pl-artist" data-pl-artist>${esc(first.artist || '')}</div>
             </div>
             <div class="pl-ctrl">
-              <button type="button" class="pl-btn" data-pl-prev title="上一首" aria-label="上一首">⏮</button>
-              <button type="button" class="pl-btn play" data-pl-toggle title="播放" aria-label="播放">▶</button>
-              <button type="button" class="pl-btn" data-pl-next title="下一首" aria-label="下一首">⏭</button>
+              <button type="button" class="pl-btn" data-pl-prev title="上一首" aria-label="上一首">${icon('prev')}</button>
+              <button type="button" class="pl-btn play" data-pl-toggle title="播放" aria-label="播放">${icon('play')}</button>
+              <button type="button" class="pl-btn" data-pl-next title="下一首" aria-label="下一首">${icon('next')}</button>
             </div>
           </div>
           <div class="pl-bar" data-pl-seek><i data-pl-fill></i></div>
@@ -3930,14 +4067,14 @@
             <div><strong data-pd-lyrics-title>—</strong><span data-pd-lyrics-artist></span></div>
           </div>
           <button type="button" class="pd-lyrics-mode" data-pd-lyrics-mode title="切换歌词显示" aria-label="切换到右侧全屏歌词" aria-pressed="false">右侧全屏</button>
-          <button type="button" class="pd-close" data-pd-lyrics-close title="收起歌词" aria-label="收起歌词">✕</button>
+          <button type="button" class="pd-close" data-pd-lyrics-close title="收起歌词" aria-label="收起歌词">${icon('close')}</button>
         </div>
         <div class="pd-lyrics-scroll" data-pd-lyrics-box></div>
         <div class="pd-lyrics-empty" data-pd-lyrics-empty hidden>暂无歌词</div>
       </section>
       <div class="pd-bar">
         <button type="button" class="pd-art" data-pd-art title="展开歌词" aria-label="展开歌词">
-          <span class="pd-art-fallback" data-pd-fallback>♫</span>
+          <span class="pd-art-fallback" data-pd-fallback>${icon('music')}</span>
           <img data-pd-cover alt="" loading="lazy" referrerpolicy="no-referrer">
         </button>
         <div class="pd-meta">
@@ -3946,9 +4083,9 @@
         </div>
         <div class="pd-mid">
           <div class="pd-controls">
-            <button type="button" class="pd-ico" data-pd-prev title="上一首" aria-label="上一首">⏮</button>
-            <button type="button" class="pd-play" data-pd-toggle title="播放" aria-label="播放">▶</button>
-            <button type="button" class="pd-ico" data-pd-next title="下一首" aria-label="下一首">⏭</button>
+            <button type="button" class="pd-ico" data-pd-prev title="上一首" aria-label="上一首">${icon('prev')}</button>
+            <button type="button" class="pd-play" data-pd-toggle title="播放" aria-label="播放">${icon('play')}</button>
+            <button type="button" class="pd-ico" data-pd-next title="下一首" aria-label="下一首">${icon('next')}</button>
           </div>
           <div class="pd-line">
             <span data-pd-cur>00:00</span>
@@ -3958,7 +4095,7 @@
         </div>
         <div class="pd-tools">
           <button type="button" class="pd-text" data-pd-lyrics-toggle>词</button>
-          <button type="button" class="pd-close" data-pd-close title="收起播放条" aria-label="收起播放条">✕</button>
+          <button type="button" class="pd-close" data-pd-close title="收起播放条" aria-label="收起播放条">${icon('close')}</button>
         </div>
       </div>`;
     document.body.appendChild(el);
@@ -4044,7 +4181,7 @@
     if (artist) artist.textContent = t.artist || '';
     if (btn) {
       const playing = !st.audio.paused;
-      btn.textContent = playing ? '⏸' : '▶';
+      btn.innerHTML = playPauseIcon(playing);
       btn.title = playing ? '暂停' : '播放';
     }
     const bg = dockEl.querySelector('[data-pd-bg]');
@@ -4149,7 +4286,7 @@
     if (!kept.length) return raw;
     const first = kept.map(lrcTime).find((v) => v != null);
     if (first != null && first > 0.5 && !/纯音乐/.test(kept.join('\n'))) {
-      kept.unshift('[00:00.00]♪ 前奏');
+      kept.unshift('[00:00.00]前奏');
     }
     return kept.join('\n');
   }
@@ -4203,8 +4340,8 @@
     return idx;
   }
 
-  // 统一歌词同步：不依赖 Lyrica 的 play/seeked 启动时机，也不使用 10ms/120ms
-  // 定时器。播放时用 10fps 的 rAF 检查行号，暂停时只靠 timeupdate/seeked。
+  // 统一歌词同步：不依赖 Lyrica 的 play/seeked 启动时机 也不使用 10ms/120ms
+  // 定时器 播放时用 10fps 的 rAF 检查行号 暂停时只靠 timeupdate/seeked 
   function renderDockLyricLines(box, rawLines, st) {
     const lines = rawLines.slice().sort((a, b) => a.time - b.time);
     const bilingual = lines.some((line) => line.trans);
@@ -4302,7 +4439,7 @@
     if (!dockEl || !st || dockEl._st !== st) return;
     const oldBox = dockEl.querySelector('[data-pd-lyrics-box]');
     if (!oldBox) return;
-    // 每次换一个干净的容器，避免上一首的歌词同步实例继续写入
+    // 每次换一个干净的容器 避免上一首的歌词同步实例继续写入
     const box = oldBox.cloneNode(false);
     oldBox.replaceWith(box);
     if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } }
@@ -4337,7 +4474,7 @@
       .filter((entry) => !lrcCreditText(entry.text) && !/纯音乐/.test(entry.text));
     if (!entries.length) {
       if (/纯音乐/.test(lrc)) {
-        if (empty) { empty.textContent = '纯音乐，请欣赏'; empty.hidden = false; }
+        if (empty) { empty.textContent = '纯音乐 请欣赏'; empty.hidden = false; }
       } else {
         box.textContent = lrc;
       }
@@ -4390,7 +4527,7 @@
     syncProgress(st);
     if (dockEl && dockEl._st === st && !dockEl.querySelector('[data-pd-lyrics]').hidden) renderDockLyrics(st);
     if (autoplay) {
-      st.audio.play().catch(() => showPlayerHint(st, '浏览器拦截了自动播放，点一下播放键'));
+      st.audio.play().catch(() => showPlayerHint(st, '浏览器拦截了自动播放 点一下播放键'));
     }
   }
 
@@ -4428,7 +4565,7 @@
     }
     if (btn) {
       const playing = !st.audio.paused;
-      btn.textContent = playing ? '⏸' : '▶';
+      btn.innerHTML = playPauseIcon(playing);
       btn.title = playing ? '暂停' : '播放';
     }
     el.querySelectorAll('[data-pl-track]').forEach((li) => {
@@ -4459,7 +4596,7 @@
       audio.addEventListener('play', () => syncPlayer(st));
       audio.addEventListener('pause', () => syncPlayer(st));
       audio.addEventListener('ended', () => loadTrack(st, st.index + 1, true));
-      audio.addEventListener('error', () => showPlayerHint(st, '音频加载失败，可能被版权或防盗链拦住'));
+      audio.addEventListener('error', () => showPlayerHint(st, '音频加载失败 可能被版权或防盗链拦住'));
       st.bound = true;
     }
     const on = (sel, fn) => {
@@ -4545,6 +4682,7 @@
     const railCheck = $('#cfgRailCollapsed');
     if (railCheck) railCheck.checked = Boolean(c.ui?.sidebarCollapsed);
     syncIdleControls();
+    syncLyricsControls();
     const taskbarInset = $('#cfgTaskbarInset');
     if (taskbarInset) taskbarInset.value = String(clamp(Number(c.taskbarInset) || 0, 0, 120));
     applyTaskbarInset();
@@ -4621,7 +4759,7 @@
     wrap.innerHTML = `
       <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
         <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
-        <span>${workerOk ? 'Web Worker 可用，插件默认在独立线程执行' : '当前浏览器不支持 Worker，插件会退到主线程'}</span>
+        <span>${workerOk ? 'Web Worker 可用 插件默认在独立线程执行' : '当前浏览器不支持 Worker 插件会退到主线程'}</span>
       </div>
       <div class="plugin-store-bar">
         <span>官方插件列表 · ${list.length} 个${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
@@ -4641,7 +4779,7 @@
           return `
           <div class="plugin-card${installed.length ? ' installed' : ''}">
             <div class="plugin-card-top">
-              <span class="plugin-ico">${esc(p.icon)}</span>
+              <span class="plugin-ico">${glyphIcon(p.icon)}</span>
               <strong>${esc(p.name)}</strong>
               <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
               <span class="plugin-ver">v${esc(version)}</span>
@@ -4658,7 +4796,7 @@
       <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages</span></div>
       <div class="css-block">
         <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
-        <p class="css-hint">插件导出 <code>run(ctx)</code>，返回 <code>{ view, values, series, rows, items, text }</code>。默认在 Worker 执行；插件不要操作 DOM。官方列表只收录经过检查的插件。</p>
+        <p class="css-hint">插件导出 <code>run(ctx)</code> 返回 <code>{ view, values, series, rows, items, text }</code> 默认在 Worker 执行；插件不要操作 DOM 官方列表只收录经过检查的插件 </p>
       </div>`;
   }
 
@@ -4733,7 +4871,7 @@
     if (!list) return;
     const widgets = state.config?.widgets || [];
     if (!widgets.length) {
-      list.innerHTML = '<p class="empty">还没有组件，点击下方按钮添加。</p>';
+      list.innerHTML = '<p class="empty">还没有组件 点击下方按钮添加 </p>';
       return;
     }
     list.innerHTML = widgets
@@ -4741,7 +4879,7 @@
         const preset = presetOf(w.type);
         return `
           <div class="w-row" draggable="true" data-id="${esc(w.id)}" style="--row-i:${i}">
-            <span class="w-grip" title="拖动排序">⋮⋮</span>
+            <span class="w-grip" title="拖动排序">${icon('grip')}</span>
             <div class="w-info">
               <div class="w-title">${esc(w.title || w.id)}</div>
               <div class="w-type">${esc(preset?.name || w.type)}</div>
@@ -4749,8 +4887,8 @@
             <select class="w-size" data-size="${esc(w.id)}" title="尺寸">
               ${sizeOptions(w.size || 'medium')}
             </select>
-            <button class="mini-btn" data-edit="${esc(w.id)}" title="编辑">✎</button>
-            <button class="mini-btn" data-del="${esc(w.id)}" title="删除">✕</button>
+            <button class="mini-btn" data-edit="${esc(w.id)}" title="编辑">${icon('edit')}</button>
+            <button class="mini-btn" data-del="${esc(w.id)}" title="删除">${icon('close')}</button>
           </div>`;
       })
       .join('');
@@ -4835,7 +4973,7 @@
     state.config.widgets = state.config.widgets.filter((x) => x.id !== id);
     const pl = players.get(id);
     if (pl) { pl.audio.pause(); dropDock(pl); players.delete(id); }
-    // 先保存再重绘，避免新配置还没落盘就去拉组件数据导致 404
+    // 先保存再重绘 避免新配置还没落盘就去拉组件数据导致 404
     await saveConfig({ silent: true });
     renderAll();
   }
@@ -4906,10 +5044,10 @@
     if (api && apiInput) {
       apiInput.value = api;
       apiInput.dispatchEvent(new Event('input', { bubbles: true }));
-      if (line) line.textContent = `已发现 ${api}，现在可以扫码登录`;
+      if (line) line.textContent = `已发现 ${api} 现在可以扫码登录`;
       toast('已发现本机网易云 API');
     } else if (line) {
-      line.textContent = '没有发现。请先启动 NeteaseCloudMusicApi；HTTPS 页面需要 HTTPS 接口地址。';
+      line.textContent = '没有发现 请先启动 NeteaseCloudMusicApi；HTTPS 页面需要 HTTPS 接口地址 ';
     }
     btn.disabled = false;
   }
@@ -4934,9 +5072,9 @@
       api = await detectNcmApi();
       if (!api) {
         const httpsHint = location.protocol === 'https:'
-          ? '当前页面是 HTTPS，浏览器会拦截 http://127.0.0.1:3000；请用 Go 版同源地址，或给 NCM API 配 HTTPS 反向代理。'
-          : '先运行 docker run -d -p 3000:3000 binaryify/netease_cloud_music_api，再点扫码；也可以手动填写接口地址。';
-        status(`没有发现本机 NCM API。${httpsHint}`);
+          ? '当前页面是 HTTPS 浏览器会拦截 http://127.0.0.1:3000；请用 Go 版同源地址 或给 NCM API 配 HTTPS 反向代理 '
+          : '先运行 docker run -d -p 3000:3000 binaryify/netease_cloud_music_api 再点扫码；也可以手动填写接口地址 ';
+        status(`没有发现本机 NCM API ${httpsHint}`);
         btn.disabled = false;
         return;
       }
@@ -4962,15 +5100,15 @@
           const check = await fetchJsonLoose(`${api}/login/qr/check?key=${encodeURIComponent(key)}&timestamp=${Date.now()}`, 8000);
           const code = Number(check.code);
           const line = box.querySelector('[data-ncm-status]');
-          if (code === 802 && line) line.textContent = '已扫码，请在手机上确认';
-          if (code === 800) { stopNcmLogin(); if (line) line.textContent = '二维码已过期，请重新点击扫码'; btn.disabled = false; }
+          if (code === 802 && line) line.textContent = '已扫码 请在手机上确认';
+          if (code === 800) { stopNcmLogin(); if (line) line.textContent = '二维码已过期 请重新点击扫码'; btn.disabled = false; }
           if (code === 803) {
             stopNcmLogin();
             btn.disabled = false;
             const cookie = String(check.cookie || '');
             if (cookieInput && cookie) cookieInput.value = cookie;
             if (adapterInput) adapterInput.value = 'ncm';
-            let msg = cookie ? '登录成功，Cookie 已填入' : '登录成功，但没有拿到 Cookie';
+            let msg = cookie ? '登录成功 Cookie 已填入' : '登录成功 但没有拿到 Cookie';
             try {
               const ck = `cookie=${encodeURIComponent(cookie)}`;
               const acc = await fetchJsonLoose(`${api}/user/account?${ck}`, 8000);
@@ -4981,11 +5119,11 @@
                 const liked = arr.find((p) => Number(p.specialType) === 5) || arr[0];
                 if (liked && playlistInput) {
                   playlistInput.value = String(liked.id || '');
-                  msg += `，已自动绑定「${liked.name || '我的歌单'}」`;
+                  msg += ` 已自动绑定「${liked.name || '我的歌单'}」`;
                 }
               }
-            } catch (_) { msg += '；自动绑定失败，可手动填歌单 ID'; }
-            if (box) box.innerHTML = `<div class="ncm-status ok">${esc(msg)}。点击保存生效。</div>`;
+            } catch (_) { msg += '；自动绑定失败 可手动填歌单 ID'; }
+            if (box) box.innerHTML = `<div class="ncm-status ok">${esc(msg)} 点击保存生效 </div>`;
           }
         } catch (err) {
           const line = box.querySelector('[data-ncm-status]');
@@ -5055,7 +5193,7 @@
     }
   }
 
-  // 插件自己声明的设置项：从插件模块读取 settings / settingsHtml，渲染进同一个表单
+  // 插件自己声明的设置项：从插件模块读取 settings / settingsHtml 渲染进同一个表单
   async function hydratePluginSettings(opts = {}) {
     const slot = $('#pluginSettingsSlot');
     if (!slot) return;
@@ -5083,7 +5221,7 @@
           ${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}
         </div>`;
     } catch (err) {
-      slot.innerHTML = `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">插件还没法加载，先保存地址或脚本内容再回来（${esc(err.message || '加载失败')}）</p></div>`;
+      slot.innerHTML = `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">插件还没法加载 先保存地址或脚本内容再回来（${esc(err.message || '加载失败')}）</p></div>`;
     } finally {
       if (blob) setTimeout(() => URL.revokeObjectURL(blob), 1500);
     }
@@ -5124,9 +5262,9 @@
         ${rows.map((row) => `
           <div class="list-row" style="${listGrid(cols)}">
             ${cols.map((c) => `<input data-col="${esc(c.key)}" value="${esc(row?.[c.key] ?? '')}" placeholder="${esc(c.placeholder || '')}">`).join('')}
-            <button type="button" class="list-del" data-del-row>✕</button>
+            <button type="button" class="list-del" data-del-row>${icon('close')}</button>
           </div>`).join('')}
-        <button type="button" class="list-add" data-add-row>＋ 添加一行</button>
+        <button type="button" class="list-add" data-add-row>${icon('plus')} 添加一行</button>
       </div>`;
   }
 
@@ -5140,7 +5278,7 @@
     row.style.cssText = listGrid(cols);
     row.innerHTML = cols
       .map((c) => `<input data-col="${esc(c.key)}" placeholder="${esc(c.placeholder || '')}">`)
-      .join('') + '<button type="button" class="list-del" data-del-row>✕</button>';
+      .join('') + `<button type="button" class="list-del" data-del-row>${icon('close')}</button>`;
     const addBtn = editor.querySelector('[data-add-row]');
     editor.insertBefore(row, addBtn);
   }
@@ -5188,7 +5326,7 @@
       }
     }
     closeModal();
-    // 先落盘再重绘，避免组件还没保存就去拉数据导致 404
+    // 先落盘再重绘 避免组件还没保存就去拉数据导致 404
     await saveConfig({ silent: true });
     renderAll();
   }
@@ -5286,7 +5424,7 @@
       if (!cfg || !Array.isArray(cfg.widgets)) throw new Error('不是有效的 homepage 配置');
       state.config = normalizeConfig(cfg);
       persistConfig();
-      toast('配置已导入，正在刷新');
+      toast('配置已导入 正在刷新');
       setTimeout(() => location.reload(), 600);
     } catch (err) {
       toast(`导入失败：${err.message}`, 'err');
@@ -5343,7 +5481,7 @@
       });
     }
 
-    // 壁纸模式的手动滚轮兜底：部分 CEF 版本不会把滚轮事件交给设置面板的滚动容器。
+    // 壁纸模式的手动滚轮兜底：部分 CEF 版本不会把滚轮事件交给设置面板的滚动容器 
     const editorBody = $('.editor-body');
     if (editorBody) {
       editorBody.addEventListener('wheel', (event) => {
@@ -5447,12 +5585,26 @@
       const page = state.config?.pages?.find((p) => p.id === row?.dataset.pageId);
       if (!page) return;
       if (e.target.matches('[data-page-name]')) page.name = e.target.value.slice(0, 28) || '未命名';
-      if (e.target.matches('[data-page-icon]')) page.icon = e.target.value.slice(0, 2) || '◫';
       renderRailPages();
       renderPageChrome();
       persistSoon();
     });
     $('#pageEditorList')?.addEventListener('click', (e) => {
+      const iconBtn = e.target.closest('[data-page-icon]');
+      if (iconBtn) {
+        const row = iconBtn.closest('[data-page-id]');
+        const page = state.config?.pages?.find((p) => p.id === row?.dataset.pageId);
+        if (!page) return;
+        const raw = String(page.icon || '');
+        const bare = raw.replace(/\uFE0F/g, '');
+        const current = ICON_NAMES.has(raw) ? raw : (GLYPH_ICONS[raw] || GLYPH_ICONS[bare] || 'grid');
+        const index = PAGE_ICON_CYCLE.indexOf(current);
+        page.icon = PAGE_ICON_CYCLE[(index + 1) % PAGE_ICON_CYCLE.length];
+        renderPageEditor();
+        renderRailPages();
+        persistSoon();
+        return;
+      }
       const del = e.target.closest('[data-page-del]');
       if (!del) return;
       const row = del.closest('[data-page-id]');
@@ -5525,6 +5677,37 @@
         resetIdleTimer();
       });
       idleSecondsInput.addEventListener('change', persistSoon);
+    }
+    const lyricsIndependent = $('#cfgLyricsIndependent');
+    if (lyricsIndependent) {
+      lyricsIndependent.addEventListener('change', (e) => {
+        state.config.lyrics = state.config.lyrics || {};
+        state.config.lyrics.independent = e.target.checked;
+        syncLyricsControls();
+        window.dispatchEvent(new CustomEvent('gh:lyrics-config', { detail: state.config.lyrics }));
+        persistSoon();
+      });
+    }
+    const lyricsAmbient = $('#cfgLyricsAmbient');
+    if (lyricsAmbient) {
+      lyricsAmbient.addEventListener('change', (e) => {
+        state.config.lyrics = state.config.lyrics || {};
+        state.config.lyrics.ambient = e.target.checked;
+        syncLyricsControls();
+        window.dispatchEvent(new CustomEvent('gh:lyrics-config', { detail: state.config.lyrics }));
+        persistSoon();
+      });
+    }
+    const lyricsAmbientSeconds = $('#cfgLyricsAmbientSeconds');
+    if (lyricsAmbientSeconds) {
+      lyricsAmbientSeconds.addEventListener('input', (e) => {
+        state.config.lyrics = state.config.lyrics || {};
+        state.config.lyrics.ambientSeconds = clamp(Number(e.target.value) || 10, 3, 120);
+        const val = $('#lyricsAmbientSecondsVal');
+        if (val) val.textContent = `${state.config.lyrics.ambientSeconds} 秒`;
+        window.dispatchEvent(new CustomEvent('gh:lyrics-config', { detail: state.config.lyrics }));
+      });
+      lyricsAmbientSeconds.addEventListener('change', persistSoon);
     }
     const taskbarInsetInput = $('#cfgTaskbarInset');
     if (taskbarInsetInput) {
@@ -5730,7 +5913,7 @@
       const link = event.target?.closest?.('a[href]');
       if (!link) return;
       const href = link.getAttribute('href') || '';
-      // 壁纸里的 target=_blank 也要拦截：相对路径（例如 store.json）同样会把壁纸导走。
+      // 壁纸里的 target=_blank 也要拦截：相对路径（例如 store.json）同样会把壁纸导走 
       if (!/^(https?:)?\/\//i.test(href) && link.target !== '_blank') return;
       if (!isWallpaperMode()) return;
       event.preventDefault();

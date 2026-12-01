@@ -12,13 +12,13 @@ export default {
   id: 'rss',
   name: 'RSS 订阅',
   icon: '◫',
-  description: '读取 RSS / Atom 订阅，列出最新文章，rss2json 免密钥。',
+  description: '读取 RSS / Atom 订阅 列出最新文章 rss2json 免密钥',
   defaultOptions: { url: 'https://sspai.com/feed', limit: 6, refresh: 600 },
   settingsHtml: `
     <label class="field"><span>订阅地址</span><input type="text" data-field="url" placeholder="https://sspai.com/feed"></label>
     <label class="field"><span>最多条数</span><input type="number" data-field="limit" min="1" max="20" step="1"></label>
     <label class="field"><span>刷新间隔（秒）</span><input type="number" data-field="refresh" min="300" step="300"></label>
-    <p class="muted small">通过 rss2json 读取；私有 feed 或需要登录的源不支持。</p>`,
+    <p class="muted small">通过 rss2json 读取；私有 feed 或需要登录的源不支持</p>`,
 
   async run(ctx) {
     const o = ctx.options || {};

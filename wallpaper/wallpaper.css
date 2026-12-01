@@ -590,6 +590,15 @@ html.we-wallpaper.we-hide-status .we-status { display: none; }
   box-shadow: 0 18px 52px rgba(0, 0, 0, 0.24);
   backdrop-filter: blur(22px) saturate(1.14);
   -webkit-backdrop-filter: blur(22px) saturate(1.14);
+  transition:
+    opacity .65s cubic-bezier(.4, 0, .2, 1),
+    transform .8s cubic-bezier(.16, 1, .3, 1),
+    width .8s cubic-bezier(.16, 1, .3, 1),
+    min-height .8s cubic-bezier(.16, 1, .3, 1),
+    padding .8s cubic-bezier(.16, 1, .3, 1),
+    border-radius .8s cubic-bezier(.16, 1, .3, 1),
+    background .45s ease,
+    box-shadow .45s ease;
 }
 .we-np-art {
   position: relative;
@@ -737,9 +746,89 @@ html.we-wallpaper.we-hide-status .we-status { display: none; }
 .we-np-btn:active { transform: scale(0.94); }
 .we-nowplaying.is-paused .we-np-art { filter: saturate(0.72) brightness(0.86); }
 .we-nowplaying.is-paused .we-np-current { opacity: 0.8; }
+.we-np-line.is-line-in {
+  animation: we-np-line-in 360ms cubic-bezier(.16, 1, .3, 1) both;
+}
+
+/* 歌词独立：待机隐藏时仍保留媒体条 */
+body.idle-hidden.lyrics-independent .we-nowplaying {
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+
+/* 环境歌词：桌面无操作后从底部向上展开 */
+body.lyrics-ambient .we-nowplaying {
+  width: min(1040px, calc(100vw - 10vw));
+  min-height: 174px;
+  padding: 22px 28px;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--color-panel) 66%, transparent);
+  box-shadow: 0 30px 96px rgba(0, 0, 0, 0.42);
+  animation: we-lyrics-rise .85s cubic-bezier(.16, 1, .3, 1) both;
+}
+body.lyrics-ambient .we-np-art {
+  width: 86px;
+  height: 86px;
+  border-radius: 18px;
+}
+body.lyrics-ambient .we-np-title { font-size: 16px; }
+body.lyrics-ambient .we-np-artist { max-width: 40%; font-size: 12px; }
+body.lyrics-ambient .we-np-clock,
+body.lyrics-ambient .we-np-controls,
+body.lyrics-ambient .we-np-progress { display: none; }
+body.lyrics-ambient .we-np-head { margin-bottom: 4px; }
+body.lyrics-ambient .we-np-current {
+  min-height: 40px;
+  font-size: 30px;
+  line-height: 1.22;
+  letter-spacing: 0.02em;
+}
+body.lyrics-ambient .we-np-next {
+  min-height: 24px;
+  font-size: 15px;
+  opacity: 0.66;
+}
+
+@keyframes we-lyrics-rise {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(42px) scale(.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
 @keyframes we-np-line-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 壁纸全局关闭了动画；歌词展开和逐句切换单独恢复，
+   只走 transform / opacity，避免 CEF 合成层压力。 */
+html.we-wallpaper .we-nowplaying {
+  transition:
+    opacity .65s cubic-bezier(.4, 0, .2, 1),
+    transform .8s cubic-bezier(.16, 1, .3, 1),
+    width .8s cubic-bezier(.16, 1, .3, 1),
+    min-height .8s cubic-bezier(.16, 1, .3, 1),
+    padding .8s cubic-bezier(.16, 1, .3, 1),
+    border-radius .8s cubic-bezier(.16, 1, .3, 1),
+    background .45s ease,
+    box-shadow .45s ease !important;
+}
+html.we-wallpaper body.lyrics-ambient .we-nowplaying {
+  animation-duration: .85s !important;
+}
+html.we-wallpaper .we-np-line.is-line-in {
+  animation-duration: 360ms !important;
 }
 
 /* 长条出现时，Dock / 状态条上移，避免互相压住 */

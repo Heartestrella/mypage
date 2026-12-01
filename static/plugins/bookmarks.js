@@ -20,7 +20,7 @@ export default {
     return {
       view: 'list',
       items,
-      hint: items.length ? '' : '在组件设置里填写链接，每行「名称 | 地址 | 说明」',
+      hint: items.length ? '' : '在组件设置里填写链接 每行「名称 | 地址 | 说明」',
       latencyMs: Math.round(performance.now() - started),
       updatedAt: Math.floor(Date.now() / 1000),
     };

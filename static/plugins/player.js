@@ -1,9 +1,9 @@
 /*
  * 通用播放器 · 内置 JS 插件
  *
- * 不依赖网易云或任何接口，直接播放同源/CORS 可读的音频直链。
- * 交给首页统一的 audio 视图渲染，因此自动复用底部播放条、歌词面板和
- * 播放进度同步。歌词可填 LRC 文本或 CORS 可读的 LRC URL。
+ * 不依赖网易云或任何接口 直接播放同源/CORS 可读的音频直链 
+ * 交给首页统一的 audio 视图渲染 因此自动复用底部播放条、歌词面板和
+ * 播放进度同步 歌词可填 LRC 文本或 CORS 可读的 LRC URL 
  */
 
 const SETTINGS = [
@@ -30,7 +30,7 @@ const SETTINGS = [
     key: 'cover',
     label: '封面地址',
     type: 'text',
-    placeholder: '可选，图片直链',
+    placeholder: '可选 图片直链',
   },
   {
     key: 'playlist',
@@ -44,7 +44,7 @@ const SETTINGS = [
     label: '歌词 LRC',
     type: 'textarea',
     placeholder: '[00:00.00]第一句\n[00:03.20]第二句',
-    hint: '可直接粘贴 LRC，也可填 CORS 可读的 LRC URL',
+    hint: '可直接粘贴 LRC 也可填 CORS 可读的 LRC URL',
   },
   {
     key: 'tlrc',
@@ -112,7 +112,7 @@ export default {
       return {
         view: 'audio',
         tracks: [],
-        hint: '在组件设置里填音频直链，或每行一个地址填到多曲目列表',
+        hint: '在组件设置里填音频直链 或每行一个地址填到多曲目列表',
       };
     }
 

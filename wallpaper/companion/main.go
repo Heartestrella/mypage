@@ -101,6 +101,7 @@ func main() {
 	mux.HandleFunc("/wallpaper-media", s.handleWallpaperMedia)
 	mux.HandleFunc("/media", s.handleMedia)
 	mux.HandleFunc("/clipboard", s.handleClipboard)
+	mux.HandleFunc("/sysinfo", s.handleSysInfo)
 	mux.HandleFunc("/media-file", s.handleMediaFile)
 
 	log.Printf("go-homepage companion %s", version)
@@ -297,6 +298,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"error":     errText,
 		"media":     runtime.GOOS == "windows",
 		"clipboard": runtime.GOOS == "windows",
+		"sysinfo":   runtime.GOOS == "windows",
 	})
 }
 

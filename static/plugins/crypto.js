@@ -12,7 +12,7 @@ export default {
   id: 'crypto',
   name: '加密货币',
   settings: [
-    { key: 'ids', label: '币种 ID', type: 'text', default: DEFAULT_IDS, hint: 'Coinlore ID，逗号分隔；默认 BTC / ETH / SOL / LINK' },
+    { key: 'ids', label: '币种 ID', type: 'text', default: DEFAULT_IDS, hint: 'Coinlore ID 逗号分隔；默认 BTC / ETH / SOL / LINK' },
     { key: 'limit', label: '最多显示', type: 'number', default: 3 },
   ],
 

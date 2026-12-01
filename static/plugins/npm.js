@@ -3,7 +3,7 @@ export default {
   id: 'npm',
   name: 'npm 包',
   settings: [
-    { key: 'package', label: '包名', type: 'text', default: 'echarts', placeholder: 'echarts', hint: '支持 scoped 包，例如 @vitejs/plugin-vue' },
+    { key: 'package', label: '包名', type: 'text', default: 'echarts', placeholder: 'echarts', hint: '支持 scoped 包 例如 @vitejs/plugin-vue' },
   ],
 
   async run(ctx) {

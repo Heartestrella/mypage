@@ -4,7 +4,7 @@ export default {
   name: 'GitHub 用户',
   settings: [
     { key: 'user', label: '用户名', type: 'text', placeholder: 'torvalds', hint: 'GitHub login' },
-    { key: 'token', label: 'GitHub Token', type: 'text', secret: true, hint: '可选，提高 API 限额；只读即可' },
+    { key: 'token', label: 'GitHub Token', type: 'text', secret: true, hint: '可选 提高 API 限额；只读即可' },
   ],
 
   async run(ctx) {

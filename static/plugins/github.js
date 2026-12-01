@@ -4,7 +4,7 @@ export default {
   name: 'GitHub 仓库',
   settings: [
     { key: 'repo', label: '仓库', type: 'text', placeholder: 'Heartstrella/mypage', hint: 'owner/repo 格式' },
-    { key: 'token', label: 'GitHub Token', type: 'text', secret: true, hint: '可选，只读公共仓库不需要；会存在浏览器里' },
+    { key: 'token', label: 'GitHub Token', type: 'text', secret: true, hint: '可选 只读公共仓库不需要；会存在浏览器里' },
     { key: 'release', label: '显示最新 Release', type: 'switch', default: true },
   ],
 

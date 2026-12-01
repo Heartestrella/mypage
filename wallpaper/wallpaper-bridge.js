@@ -1,11 +1,11 @@
 /*
  * go-homepage · Wallpaper Engine bridge
  *
- * 这个文件只在构建出的壁纸项目里加载。它做四件事：
+ * 这个文件只在构建出的壁纸项目里加载 它做四件事：
  * 1. 把 Wallpaper Engine 的用户属性/通用属性映射到页面；
  * 2. 提供系统媒体信息、音频可视化和暂停/帧率适配；
  * 3. 提供一个可选的桌面快捷方式 Dock；
- * 4. 在没有 Wallpaper Engine 的普通浏览器里也能安全降级。
+ * 4. 在没有 Wallpaper Engine 的普通浏览器里也能安全降级 
  */
 (() => {
   'use strict';
@@ -14,6 +14,9 @@
   const body = document.body;
   root.classList.add('we-wallpaper');
 
+  const uiIcon = (name) =>
+    `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-${name}"></use></svg>`;
+
   const DEFAULTS = {
     showclock: true,
     showwidgets: true,
@@ -21,6 +24,9 @@
     cardopacity: 0.78,
     visualizer: true,
     nowplaying: true,
+    lyricsindependent: true,
+    lyricsambient: true,
+    lyricsambientseconds: 10,
     shortcuts: true,
     shortcutsurl: 'http://127.0.0.1:17321',
     shortcutstoken: '',
@@ -33,6 +39,13 @@
     backgroundopacity: 0.72,
     backgroundblur: 0,
     backgrounddim: 0.28,
+  };
+
+  const CONFIG_KEY = 'go-homepage-static-config-v1';
+  const DEFAULT_LYRICS_VIEW = {
+    independent: true,
+    ambient: true,
+    ambientSeconds: 10,
   };
 
   const state = {
@@ -62,6 +75,9 @@
       controller: null,
       source: '',
     },
+    lyricsView: { ...DEFAULT_LYRICS_VIEW },
+    ambientTimer: 0,
+    ambientSignature: '',
     shortcuts: [],
     shortcutsError: '',
     shortcutsLoading: false,
@@ -73,7 +89,7 @@
     mediaReady: false,
   };
 
-  // Wallpaper Engine 要求监听器尽早挂到 window 上，不能等 onload。
+  // Wallpaper Engine 要求监听器尽早挂到 window 上 不能等 onload 
   window.wallpaperPropertyListener = {
     applyUserProperties(properties) {
       if (!properties) return;
@@ -83,6 +99,7 @@
         }
       });
       applyProperties();
+      applyLyricsView(readLyricsView());
     },
     applyGeneralProperties(properties) {
       if (properties && Number.isFinite(Number(properties.fps))) {
@@ -110,7 +127,7 @@
     return `rgb(${rgb.join(', ')})`;
   }
 
-  // 把 Wallpaper Engine 的运行时数据交给页面；页面据此渲染“关于”和运行状态组件。
+  // 把 Wallpaper Engine 的运行时数据交给页面；页面据此渲染“关于”和运行状态组件 
   function emitHost() {
     const detail = {
       isWallpaper: isWallpaperEngine(),
@@ -213,11 +230,11 @@
           state.media.positionAt = performance.now();
           state.media.duration = 0;
         } else if (nextState === playback.paused) {
-          // 暂停时把当前位置冻结在暂停时刻，恢复播放后继续插值。
+          // 暂停时把当前位置冻结在暂停时刻 恢复播放后继续插值 
           state.media.position = frozenPosition;
           state.media.positionAt = performance.now();
         } else if (nextState === playback.playing) {
-          // 有些播放器不推送 Timeline；从当前冻结位置重新开始插值。
+          // 有些播放器不推送 Timeline；从当前冻结位置重新开始插值 
           state.media.position = frozenPosition;
           state.media.positionAt = performance.now();
         }
@@ -277,7 +294,7 @@
     const playback = playbackConstants();
     const duration = Number(m.duration) || 0;
     let position = Number(m.position) || 0;
-    // PLAYBACK_PLAYING = 0；状态未知（-1）时也允许按时间插值，避免没有 Timeline 的实现停住。
+    // PLAYBACK_PLAYING = 0；状态未知（-1）时也允许按时间插值 避免没有 Timeline 的实现停住 
     if ((m.state === playback.playing || m.state === -1) && !state.paused && Number.isFinite(m.positionAt) && m.positionAt > 0) {
       position += (performance.now() - m.positionAt) / 1000;
     }
@@ -307,7 +324,75 @@
   }
 
   // ---------------------------------------------------------
-  // 媒体控制：Web 壁纸不能直接调 SMTC，转给本地 companion 发送媒体键
+  // 歌词独立显示 + 待机环境歌词
+  // ---------------------------------------------------------
+  function normalizeLyricsView(raw) {
+    const v = raw && typeof raw === 'object' ? raw : {};
+    const seconds = Math.round(Number(v.ambientSeconds));
+    return {
+      independent: v.independent !== false && v.independent !== 'false',
+      ambient: v.ambient !== false && v.ambient !== 'false',
+      ambientSeconds: Number.isFinite(seconds) ? Math.min(120, Math.max(3, seconds)) : 10,
+    };
+  }
+
+  function readLyricsView() {
+    try {
+      const cfg = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}');
+      const saved = cfg && cfg.lyrics;
+      if (saved && typeof saved === 'object') return normalizeLyricsView(saved);
+    } catch (_) { /* localStorage 不可用时退回 WE 属性 */ }
+    return normalizeLyricsView({
+      independent: state.props.lyricsindependent,
+      ambient: state.props.lyricsambient,
+      ambientSeconds: state.props.lyricsambientseconds,
+    });
+  }
+
+  function clearAmbientTimer() {
+    if (state.ambientTimer) {
+      window.clearTimeout(state.ambientTimer);
+      state.ambientTimer = 0;
+    }
+  }
+
+  function ambientAvailable() {
+    const m = state.media;
+    return state.lyricsView.ambient
+      && isOn(state.props.nowplaying)
+      && m.enabled
+      && Boolean(m.title)
+      && !document.hidden;
+  }
+
+  function scheduleAmbient() {
+    clearAmbientTimer();
+    body.classList.remove('lyrics-ambient');
+    if (!ambientAvailable()) return;
+    state.ambientTimer = window.setTimeout(() => {
+      state.ambientTimer = 0;
+      if (!ambientAvailable()) return;
+      body.classList.add('lyrics-ambient');
+    }, state.lyricsView.ambientSeconds * 1000);
+  }
+
+  function noteAmbientActivity() {
+    clearAmbientTimer();
+    body.classList.remove('lyrics-ambient');
+    scheduleAmbient();
+  }
+
+  function applyLyricsView(raw) {
+    state.lyricsView = normalizeLyricsView(raw);
+    // 环境歌词需要独立可见 否则会和其他组件一起被待机隐藏
+    const independent = state.lyricsView.independent || state.lyricsView.ambient;
+    body.classList.toggle('lyrics-independent', independent);
+    body.classList.toggle('lyrics-ambient-enabled', state.lyricsView.ambient);
+    scheduleAmbient();
+  }
+
+  // ---------------------------------------------------------
+  // 媒体控制：Web 壁纸不能直接调 SMTC 转给本地 companion 发送媒体键
   // ---------------------------------------------------------
   function companionURL(pathname) {
     const raw = String(state.props.shortcutsurl || '').trim();
@@ -353,6 +438,11 @@
     const visible = isOn(state.props.nowplaying) && m.enabled && Boolean(m.title);
     el.hidden = !visible;
     body.classList.toggle('we-has-media', visible);
+    const ambientSignature = `${visible}|${m.title}|${m.state}|${isOn(state.props.nowplaying)}`;
+    if (ambientSignature !== state.ambientSignature) {
+      state.ambientSignature = ambientSignature;
+      scheduleAmbient();
+    }
     const title = el.querySelector('.we-np-title');
     const artist = el.querySelector('.we-np-artist');
     const cover = el.querySelector('.we-np-cover');
@@ -381,7 +471,7 @@
     const toggle = el.querySelector('[data-we-media="toggle"]');
     if (toggle) {
       const playing = m.state === playbackConstants().playing || m.state === -1;
-      toggle.textContent = playing ? '⏸' : '▶';
+      toggle.innerHTML = uiIcon(playing ? 'pause' : 'play');
       toggle.title = playing ? '暂停' : '播放';
       toggle.setAttribute('aria-label', playing ? '暂停' : '播放');
     }
@@ -420,7 +510,7 @@
       return;
     }
 
-    // 等元数据稳定一点再请求，避免标题/歌手分两次到达时发出两条请求。
+    // 等元数据稳定一点再请求 避免标题/歌手分两次到达时发出两条请求 
     state.lyrics.timer = window.setTimeout(() => {
       loadLyrics(seq, title, artist, Number(m.duration) || 0);
     }, 420);
@@ -630,7 +720,7 @@
     if (lyrics.status === 'ready' && lyrics.lines.length) {
       const index = findLyricIndex(lyrics.lines, getPlaybackPosition());
       if (index < 0) {
-        current = '♪ 前奏';
+        current = '前奏';
         next = lyrics.lines[0]?.text || '';
       } else {
         current = lyrics.lines[index]?.text || '';
@@ -640,7 +730,7 @@
       current = '正在匹配歌词…';
       next = m.artist ? `${m.artist} · LRCLIB` : 'LRCLIB';
     } else if (lyrics.status === 'instrumental') {
-      current = '纯音乐，请欣赏';
+      current = '纯音乐 请欣赏';
       next = '';
     } else if (lyrics.status === 'error') {
       current = '歌词加载失败';
@@ -651,7 +741,7 @@
     }
 
     setLyricLine(currentEl, current);
-    setLyricLine(nextEl, next, false);
+    setLyricLine(nextEl, next, true);
     const position = getPlaybackPosition();
     if (elapsedEl) elapsedEl.textContent = formatClock(position);
     if (durationEl) durationEl.textContent = m.duration ? formatClock(m.duration) : '--:--';
@@ -661,7 +751,7 @@
   }
 
   // ---------------------------------------------------------
-  // 音频可视化：128 个频段，左 0-63，右 64-127
+  // 音频可视化：128 个频段 左 0-63 右 64-127
   // ---------------------------------------------------------
   function setupAudio() {
     if (!state.audioReady) {
@@ -700,10 +790,10 @@
       }
       state.audioRaf = requestAnimationFrame(tick);
       // Wallpaper Engine 在音乐停止后不一定会补发全零数组；超过 1.2 秒
-      // 没有新的音频帧，就把最后一帧视为过期，避免永远按 15fps 画柱。
+      // 没有新的音频帧 就把最后一帧视为过期 避免永远按 15fps 画柱 
       const audioFresh = state.audioAt > 0 && now - state.audioAt < 1200;
       const hasSignal = audioFresh && state.audio.some((value) => Number(value) > 0.002);
-      // 系统媒体静音/没有播放时按 2fps 清理即可，避免空转 15fps 画 64 根柱子。
+      // 系统媒体静音/没有播放时按 2fps 清理即可 避免空转 15fps 画 64 根柱子 
       const targetFps = hasSignal ? Math.min(30, Math.max(8, Number(state.fps) || 15)) : 2;
       const minFrame = 1000 / targetFps;
       if (now - state.lastAudioFrame < minFrame) return;
@@ -727,7 +817,7 @@
     const gap = Math.max(1, w / bars * 0.22);
     const barW = Math.max(1, w / bars - gap);
     const half = bars / 2;
-    // 每帧只建一个渐变，而不是在 64 根柱子的循环里建 64 个。
+    // 每帧只建一个渐变 而不是在 64 根柱子的循环里建 64 个 
     const gradient = ctx.createLinearGradient(0, h, 0, 0);
     gradient.addColorStop(0, accent);
     gradient.addColorStop(1, 'rgba(255,255,255,0.08)');
@@ -865,7 +955,7 @@
         window.setTimeout(() => dock.classList.remove('is-launching'), 360);
       }
     } catch (_) {
-      state.shortcutsError = '启动失败，检查助手是否运行';
+      state.shortcutsError = '启动失败 检查助手是否运行';
       renderDock();
     }
   }
@@ -898,7 +988,7 @@
       np.innerHTML = `
         <div class="we-np-art">
           <img class="we-np-cover" id="we-cover" alt="" hidden>
-          <span class="we-np-placeholder" aria-hidden="true">♪</span>
+          <span class="we-np-placeholder" aria-hidden="true">${uiIcon('music')}</span>
         </div>
         <div class="we-np-body">
           <div class="we-np-head">
@@ -913,9 +1003,9 @@
           <div class="we-np-progress"><i></i></div>
         </div>
         <div class="we-np-controls">
-          <button type="button" class="we-np-btn" data-we-media="prev" title="上一首" aria-label="上一首">⏮</button>
-          <button type="button" class="we-np-btn" data-we-media="toggle" title="播放/暂停" aria-label="播放或暂停">▶</button>
-          <button type="button" class="we-np-btn" data-we-media="next" title="下一首" aria-label="下一首">⏭</button>
+          <button type="button" class="we-np-btn" data-we-media="prev" title="上一首" aria-label="上一首">${uiIcon('prev')}</button>
+          <button type="button" class="we-np-btn" data-we-media="toggle" title="播放 暂停" aria-label="播放或暂停">${uiIcon('play')}</button>
+          <button type="button" class="we-np-btn" data-we-media="next" title="下一首" aria-label="下一首">${uiIcon('next')}</button>
         </div>`;
       document.body.appendChild(np);
     }
@@ -928,7 +1018,7 @@
       dock.innerHTML = `
         <div class="we-dock-head">
           <span>桌面</span>
-          <button type="button" class="we-dock-refresh" title="刷新快捷方式">↻</button>
+          <button type="button" class="we-dock-refresh" title="刷新快捷方式">${uiIcon('refresh')}</button>
         </div>
         <div class="we-dock-list"></div>
         <div class="we-dock-note"></div>`;
@@ -943,20 +1033,26 @@
     setupMedia();
     setupAudio();
     applyProperties();
+    applyLyricsView(readLyricsView());
+    ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((name) => {
+      window.addEventListener(name, noteAmbientActivity, { passive: true, capture: true });
+    });
+    document.addEventListener('visibilitychange', scheduleAmbient);
+    window.addEventListener('gh:lyrics-config', (event) => applyLyricsView(event.detail));
     renderNowPlaying();
     renderDock();
     emitHost();
     window.setInterval(renderLyricsPreview, 250);
     window.setInterval(emitHost, 2000);
-    // 普通浏览器不会触发 applyUserProperties，给一个可调试的默认值。
+    // 普通浏览器不会触发 applyUserProperties 给一个可调试的默认值 
     if (!isWallpaperEngine()) {
       root.classList.add('we-browser-preview');
       loadShortcuts();
     }
   }
 
-  // Wallpaper Engine 的媒体事件可能在 DOMContentLoaded 前就到达，
-  // 必须在脚本执行时立即注册监听器；UI 稍后由 init() 接管渲染。
+  // Wallpaper Engine 的媒体事件可能在 DOMContentLoaded 前就到达 
+  // 必须在脚本执行时立即注册监听器；UI 稍后由 init() 接管渲染 
   setupMedia();
   setupAudio();
 

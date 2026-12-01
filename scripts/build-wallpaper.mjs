@@ -51,7 +51,7 @@ function writeInstallGuide() {
    http://127.0.0.1:17321/?token=...
 3. 在壁纸属性里把「快捷方式 / 壁纸库助手地址」填成这个地址；Token 会从 URL 自动读取。
 4. 壁纸底部系统媒体长条右侧的上一首 / 播放暂停 / 下一首会通过 companion 发送 Windows 媒体键；需要 companion 在运行。
-5. 壁纸设置里不能输入文字时，点右下角「⌨ 输入」使用屏幕键盘；粘贴按钮优先通过 companion 读取剪贴板，浏览器剪贴板只做回退。
+5. 壁纸设置里不能输入文字时，点右下角「键盘输入」使用屏幕键盘；粘贴按钮优先通过 companion 读取剪贴板，浏览器剪贴板只做回退。
 6. 不想用桌面 Dock 时，把「显示桌面快捷方式 Dock」关掉；媒体控制仍可使用。
 7. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
    wallpaper64.exe -control applyProperties -properties RAW~({"shortcutsurl":"http://127.0.0.1:17321/?token=...","shortcutstoken":"...","backgroundtype":"video","backgroundurl":"C:/path/to/bg.webm"})~END
@@ -62,6 +62,8 @@ function writeInstallGuide() {
 - 右键壁纸 → 属性可设置背景类型、背景文件、背景地址、背景不透明度、模糊和暗色遮罩。
 -「全局组件不透明度」和「背景不透明度」是分开的两个滑块：前者只改卡片/Dock/媒体卡/状态条底色，后者只改图片或视频背景。
 -「待机隐藏」可设置等待时间；超时后只保留背景，单击任意处恢复。
+-「歌词组件」可设置独立显示不随组件淡出；开启待机展开后，桌面无操作默认 10 秒，歌词和歌曲信息从底部向上展开，鼠标移动或按键恢复。
+-「性能监控」组件显示 CPU、内存、系统盘、运行时长和壁纸帧率，可在组件设置里逐项开关；CPU 内存磁盘经 companion 的 /sysinfo 读取，帧率来自 Wallpaper Engine API。
 -「任务栏安全区」默认自动读取 Windows 任务栏高度；侧栏、Dock、状态条、播放条、Toast 和设置窗会停在任务栏上方。自动值不合适时可在 外观 → 任务栏安全区 手动调 0–120px。
 - Web 壁纸的视频背景只保证 WebM / OGV / OGG；MP4、MOV、MKV 等格式不能直接播放（文件选择器也可能直接过滤掉）。可先用 ffmpeg 转成 WebM：
   ffmpeg -i input.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -c:a libopus output.webm

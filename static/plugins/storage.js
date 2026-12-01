@@ -15,7 +15,7 @@ export default {
         { label: '已用', value: ctx.fmtBytes(used) },
         { label: '配额', value: quota ? ctx.fmtBytes(quota) : '浏览器未提供' },
         { label: '占用率', value: quota ? `${percent.toFixed(1)}%` : '—' },
-        { label: '说明', value: '浏览器配额，非系统磁盘' },
+        { label: '说明', value: '浏览器配额 非系统磁盘' },
       ],
       latencyMs: Math.round(performance.now() - started),
       updatedAt: Math.floor(Date.now() / 1000),

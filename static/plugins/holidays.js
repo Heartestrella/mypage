@@ -4,7 +4,7 @@ export default {
   id: 'holidays',
   name: '公共假期',
   settings: [
-    { key: 'country', label: '国家代码', type: 'text', default: 'CN', hint: 'ISO 两位代码，例如 CN / JP / US' },
+    { key: 'country', label: '国家代码', type: 'text', default: 'CN', hint: 'ISO 两位代码 例如 CN / JP / US' },
     { key: 'limit', label: '条数', type: 'number', default: 6, min: 1, max: 12 },
   ],
   async run(ctx) {

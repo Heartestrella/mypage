@@ -1,11 +1,11 @@
 /*
  * 网易云歌单 · 内置 JS 插件
  *
- * 设置项由插件自己声明（settings 数组），首页会把它们渲染进「编辑组件」面板，
- * 值直接写进 widget.options，run(ctx) 里通过 ctx.options 读取。
+ * 设置项由插件自己声明（settings 数组） 首页会把它们渲染进「编辑组件」面板 
+ * 值直接写进 widget.options run(ctx) 里通过 ctx.options 读取 
  *
  * 免登录：Meting 公共接口（需接口允许 CORS）
- * 私密歌单：指向自建 NeteaseCloudMusicApi，并把 MUSIC_U 塞进 cookie（同样需要 CORS）
+ * 私密歌单：指向自建 NeteaseCloudMusicApi 并把 MUSIC_U 塞进 cookie（同样需要 CORS）
  */
 
 const DEFAULT_API = 'https://api.injahow.cn/meting/';
@@ -41,14 +41,14 @@ const SETTINGS = [
     label: '网易云 Cookie',
     type: 'text',
     placeholder: 'MUSIC_U=...',
-    hint: '仅 ncm 模式；可扫码自动填，浏览器直连要求接口开了 CORS',
+    hint: '仅 ncm 模式；可扫码自动填 浏览器直连要求接口开了 CORS',
   },
   {
     key: 'autoBind',
     label: '自动绑定歌单',
     type: 'switch',
     default: true,
-    hint: '填了 Cookie 且歌单留空时，自动读取「我喜欢的音乐」',
+    hint: '填了 Cookie 且歌单留空时 自动读取「我喜欢的音乐」',
   },
   {
     key: 'bilingual',
@@ -73,7 +73,7 @@ const SETTINGS = [
 ];
 
 const SETTINGS_HTML = `<div class="ncm-login">
-  <p class="css-hint">只填歌单 ID 也能用。要读账号歌单，把接口地址换成自建 NeteaseCloudMusicApi，然后扫码登录：自动写入 Cookie，并绑定「我喜欢的音乐」。</p>
+  <p class="css-hint">只填歌单 ID 也能用 要读账号歌单 把接口地址换成自建 NeteaseCloudMusicApi 然后扫码登录：自动写入 Cookie 并绑定「我喜欢的音乐」 </p>
   <div class="ncm-tools">
     <button type="button" class="btn tiny" data-ncm-login>扫码登录网易云</button>
     <button type="button" class="btn tiny ghost" data-ncm-detect>检测本机接口</button>
@@ -189,7 +189,7 @@ export default {
       } catch (_) { /* 自动绑定失败时继续给出提示 */ }
     }
     if (!id) {
-      return { view: 'audio', tracks: [], hint: adapter === 'ncm' && cookie ? 'Cookie 已填，但没有读到歌单，请检查接口或手动填歌单 ID' : '在组件设置里填歌单链接或 ID' };
+      return { view: 'audio', tracks: [], hint: adapter === 'ncm' && cookie ? 'Cookie 已填 但没有读到歌单 请检查接口或手动填歌单 ID' : '在组件设置里填歌单链接或 ID' };
     }
 
     let tracks = [];
@@ -205,7 +205,7 @@ export default {
     const skipped = tracks.length - playable.length;
     let hint = boundName ? `已自动绑定「${boundName}」` : '';
     if (skipped && playable.length) hint = `${hint ? `${hint} · ` : ''}${skipped} 首没有播放地址（VIP/版权限制）`;
-    if (!playable.length) hint = hint || '接口没返回播放地址，可能是版权限制或需要 cookie';
+    if (!playable.length) hint = hint || '接口没返回播放地址 可能是版权限制或需要 cookie';
 
     return {
       view: 'audio',

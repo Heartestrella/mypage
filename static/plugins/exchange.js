@@ -12,7 +12,7 @@ export default {
   id: 'exchange',
   name: '汇率',
   settings: [
-    { key: 'base', label: '基准货币', type: 'text', default: 'USD', placeholder: 'USD', hint: 'ISO 代码，例如 USD / CNY / EUR' },
+    { key: 'base', label: '基准货币', type: 'text', default: 'USD', placeholder: 'USD', hint: 'ISO 代码 例如 USD / CNY / EUR' },
     { key: 'targets', label: '目标货币', type: 'text', default: 'CNY,JPY,EUR,GBP,HKD', hint: '逗号分隔的 ISO 代码' },
     { key: 'amount', label: '金额', type: 'number', default: 1, hint: '按这个金额换算' },
   ],
