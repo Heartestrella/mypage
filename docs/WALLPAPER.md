@@ -2,6 +2,8 @@
 
 本文记录 `wallpaper` 分支的可行性结论、官方 API 边界、桌面快捷方式方案，以及 GitHub Actions 的打包方式。先给结论，后面是依据和实现细节。
 
+哪些内置插件和功能必须依赖 companion，见 [`diff.md`](diff.md)。
+
 ## 结论
 
 1. **Web 壁纸不是 `.pkg`。** Wallpaper Engine 的 Web 壁纸是一个包含 `index.html`、资源文件和 `project.json` 的项目目录；`.pkg` 是 **Scene** 壁纸的归档格式。官方文档没有提供 Web/HTML → `.pkg` 的编译工具，CLI 也只负责打开/控制壁纸，不负责打包。把 HTML 强行改名成 `.pkg` 不会被 Wallpaper Engine 识别。
