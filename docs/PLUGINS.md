@@ -1,5 +1,7 @@
 # Python 插件
 
+从零开发的完整流程（含 JS 插件、调试与发布）见 [`PLUGIN-DEV.md`](PLUGIN-DEV.md)；本文只讲 Python 侧的目录、协议与自带插件。
+
 插件放在 `plugins/` 下，启动时自动扫描。单文件和目录两种写法都支持：
 
 ```text
