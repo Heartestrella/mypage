@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "mypage 官方插件列表",
-  "updated": "2026-12-01",
+  "updated": "2026-12-03",
   "plugins": [
     {
       "id": "github",
@@ -394,6 +394,18 @@
         "color": "#7AA2F7",
         "refresh": 3600
       }
+    },
+    {
+      "id": "lyrics",
+      "name": "歌词",
+      "description": "本地 LRC / companion 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
+      "icon": "♪",
+      "size": "medium",
+      "url": "./plugins/lyrics.js",
+      "version": "1.0.0",
+      "author": "go-homepage",
+      "official": true,
+      "engine": "js"
     }
   ],
   "specVersion": "1.0",

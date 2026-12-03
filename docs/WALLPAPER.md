@@ -111,7 +111,7 @@ dist/go-homepage-wallpaper-0.3.8.zip
 ## 已实现
 
 - `wallpaper/project.json`：Web 类型、私有可见性、用户属性、音频处理开关；新增背景类型、背景文件/地址、不透明度、模糊和遮罩属性。
-- `wallpaper/wallpaper-bridge.js`：属性映射、系统媒体长条双行歌词、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
+- `wallpaper/wallpaper-bridge.js`：属性映射、系统媒体长条双行歌词（取词走标准插件 `static/plugins/lyrics.js`）、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
 - `wallpaper/wallpaper.css`：保留可收缩侧栏和设置浮窗，隐藏标题栏/状态栏，提供壁纸态半透明面板、背景层和 Dock 偏移。
 - `static/index.html` / `static/js/app.js` / `static/css/style.css`：桌面壳升级——可收缩侧栏、多主页面、右上角 Q 弹设置窗、页面管理、图片/视频背景、组件与背景独立透明度、壁纸库选择、关于面板。
 - `wallpaper/companion/`：Go 本地服务 + PowerShell 枚举脚本，除桌面快捷方式外还扫描 Wallpaper Engine 项目库，跨平台编译，Windows 运行。
@@ -119,6 +119,15 @@ dist/go-homepage-wallpaper-0.3.8.zip
 - `scripts/build-wallpaper.mjs`：复制 `static/`、注入桥接脚本、编译 companion、打 ZIP。
 - `.github/workflows/build-wallpaper.yml`：在 `wallpaper` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
+
+### 0.4.0 歌词插件化
+
+- **歌词不再是桥接脚本里的内置模块**：取词逻辑迁入标准 JS 插件 `static/plugins/lyrics.js`（已登记到 `static/plugins/store.json`），和 RSS、节气等插件一样走 `plugin-worker.js` 执行；`app.js` 新增 `lyrics` 视图，可在页面上作为独立组件放歌词。
+- **companion 优先、纯前端兜底**：连接 companion 时走 `GET /lyrics` 多源聚合（QQ 音乐优先，网易云 / 酷狗 / LRCLIB 并发，统一 Jaro-Winkler 评分，128 条内存缓存）；没有 companion 时插件自动回退纯前端 LRCLIB，调用方不需要写分支。
+- **壁纸壳层只负责显示**：`wallpaper-bridge.js` 的 `loadLyrics()` 改为 `loadLyricsViaPlugin()` → `applyLyricsResult()`，通过 `window.ghRunJsPlugin`（`app.js` 新暴露的最小入口，复用同一套 Worker 协议与存储桥）调用插件；插件不可用时才回退内置 LRCLIB。媒体条歌词来源不再写死 "LRCLIB"，跟随实际 `source`。
+- **评分口径两端一致**：标题 0.40 / 歌手 0.40 / 专辑 0.10 / 时长 0.10；候选没有标题（LRCLIB 常见）视为“未知”给 0.5 中性分，而不是 0 分。
+- **版本**：companion 与壁纸包均升至 0.4.0。
+- **许可证**：仓库根目录新增 `LICENSE`（MIT）与 `THIRD-PARTY-NOTICES.md`。
 
 ### 0.3.9 修复
 
@@ -184,11 +193,11 @@ dist/go-homepage-wallpaper-0.3.8.zip
 ### 系统媒体长条双行歌词
 
 - 壁纸底部的系统媒体条改为长条布局：封面、曲名/歌手、当前歌词、下一句歌词和进度时间都收在同一个长条里。
-- 歌词来源是 [LRCLIB](https://lrclib.net/) 的公开 API：用 Wallpaper Engine 提供的曲名 + 歌手搜索，优先选择曲名/歌手/时长匹配且带 `syncedLyrics` 的结果；不需要 token，不经过 companion。
+- 歌词由标准插件 `static/plugins/lyrics.js` 提供：连接 companion 时优先走 `/lyrics` 多源聚合（QQ 音乐逐字 + 翻译，网易云 / 酷狗 / LRCLIB 兜底）；没有 companion 时自动回退 [LRCLIB](https://lrclib.net/) 公开 API 的纯前端请求，不需要 token。两条路径用同一套评分：曲名 / 歌手 / 时长匹配，候选 ≥80 分直接采纳。
 - 当前句按播放进度高亮；第二行优先显示下一句，没有下一句时留空。长句在条内省略，不横向滚动。
 - 歌词请求只在曲目变化时发起，结果在内存中缓存最近 24 首；切歌会取消上一首未完成的请求。
-- 没有网络、LRCLIB 没有对应歌曲或歌曲没有同步歌词时，媒体条仍然显示曲名/歌手/进度，歌词区显示“暂无同步歌词”或加载失败提示。
-- 这是壁纸内的前端请求，不读取本地音乐库、不上传音频，也不依赖 companion；Wallpaper Engine 的 CEF 网络能力受限时需要以真机为准。
+- 没有网络、所有来源都没有对应歌曲或歌曲没有同步歌词时，媒体条仍然显示曲名/歌手/进度，歌词区显示“暂无同步歌词”或加载失败提示。LRCLIB 对中文歌覆盖较差，纯前端模式下中文歌经常没有歌词，这是有无 companion 体验差距最大的一项。
+- 只发送曲名 / 歌手 / 时长文本，不读取本地音乐库、不上传音频；Wallpaper Engine 的 CEF 网络能力受限时需要以真机为准。
 
 ### 壁纸库快速选择
 

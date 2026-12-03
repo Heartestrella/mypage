@@ -2351,3 +2351,14 @@ body.editing .player-dock { left: 380px; }
 .ncm-qr img { width: 160px; height: 160px; display: block; }
 .ncm-status { margin-top: 6px; font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); line-height: 1.5; }
 .ncm-status.ok { color: var(--color-success); }
+
+/* 歌词插件 */
+.plugin-lyrics { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.plugin-lyrics .pl-head { font-size: 11px; opacity: .7; letter-spacing: .02em; }
+.plugin-lyrics .pl-body { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.plugin-lyrics .pl-line { display: grid; grid-template-columns: 40px 1fr; gap: 8px; line-height: 1.5; }
+.plugin-lyrics .pl-time { font-variant-numeric: tabular-nums; opacity: .5; font-size: 11px; padding-top: 2px; }
+.plugin-lyrics .pl-text { word-break: break-word; }
+.plugin-lyrics .pl-trans { grid-column: 2; opacity: .65; font-size: 12px; }
+.plugin-lyrics .pl-empty, .plugin-lyrics .pl-tried { opacity: .6; font-size: 12px; }
+.plugin-lyrics .pl-tried { border-top: 1px dashed var(--border, rgba(127,127,127,.3)); padding-top: 6px; }

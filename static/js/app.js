@@ -3691,9 +3691,9 @@
 
   function renderPlugin(d) {
     if (!d) return '';
-    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html'].includes(d.view)
+    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html', 'lyrics'].includes(d.view)
       ? d.view
-      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : d.html ? 'html' : d.text ? 'text' : 'raw');
+      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : d.lines ? 'lyrics' : d.html ? 'html' : d.text ? 'text' : 'raw');
     const foot = pluginActionsBar(d) + pluginFoot(d);
     if (view === 'kv') {
       let vals = Array.isArray(d.values) ? d.values : [];
@@ -3764,9 +3764,39 @@
         </div>${foot}`;
     }
     if (view === 'audio') return renderAudio(d) + foot;
+    if (view === 'lyrics') return renderLyrics(d) + foot;
     if (view === 'html') return `<div class="plugin-html">${d.html || ''}</div>${foot}`;
     if (view === 'text') return `<pre class="plugin-text">${esc(d.text || '')}</pre>${foot}`;
     return `<pre class="plugin-raw">${esc(JSON.stringify(d, null, 2))}</pre>${foot}`;
+  }
+
+  function renderLyrics(d) {
+    const lines = Array.isArray(d.lines) ? d.lines : [];
+    const meta = [d.source, d.score ? `${d.score} 分` : '', d.wordLevel ? '逐字' : '', d.status === 'ready' ? '' : (d.hint || statusText(d.status))]
+      .filter(Boolean).join(' · ');
+    if (!lines.length) {
+      return `<div class="plugin-lyrics is-empty"><div class="pl-empty">${esc(meta || '暂无歌词')}</div>${triedHtml(d)}</div>`;
+    }
+    const rows = lines.slice(0, 300).map((l, i) => {
+      const trans = l.trans ? `<span class="pl-trans">${esc(l.trans)}</span>` : '';
+      return `<div class="pl-line" data-i="${i}"><span class="pl-time">${fmtTime(l.start)}</span><span class="pl-text">${esc(l.text || '')}</span>${trans}</div>`;
+    }).join('');
+    return `<div class="plugin-lyrics"><div class="pl-head">${esc(meta)}</div><div class="pl-body">${rows}</div>${triedHtml(d)}</div>`;
+  }
+
+  function triedHtml(d) {
+    const tried = Array.isArray(d && d.tried) ? d.tried.filter((t) => t && t.source && t.state !== 'hit') : [];
+    if (!tried.length) return '';
+    return `<div class="pl-tried">${tried.map((t) => `${esc(t.source)} ${esc(t.state)}`).join(' · ')}</div>`;
+  }
+
+  function statusText(status) {
+    return { idle: '等待媒体信息', loading: '正在匹配', none: '暂无同步歌词', instrumental: '纯音乐 请欣赏', error: '歌词加载失败' }[status] || '';
+  }
+
+  function fmtTime(v) {
+    const t = Math.max(0, Math.floor(Number(v) || 0));
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   }
 
   function pluginActionsBar(d) {
@@ -5986,6 +6016,8 @@
       event.stopPropagation();
       toast('壁纸模式下不打开外部链接；请在浏览器里打开', 'err');
     }, true);
+    // 壁纸桥等宿主复用同一套 Worker 协议与存储桥；只暴露最小入口。
+    window.ghRunJsPlugin = (pluginUrl, options) => fetchJsPlugin({ pluginUrl, ...(options || {}) });
     const nativeOpen = window.open.bind(window);
     window.open = (...args) => {
       if (isWallpaperMode()) {

@@ -479,7 +479,7 @@
   }
 
   // ---------------------------------------------------------
-  // 系统媒体歌词：LRCLIB 同步歌词 → 长条双行预览
+  // 系统媒体歌词：标准歌词插件（companion 多源 / 纯前端 LRCLIB）→ 长条双行预览
   // ---------------------------------------------------------
   function ensureLyricsForMedia() {
     const m = state.media;
@@ -516,6 +516,8 @@
     renderLyricsPreview();
   }
 
+  const LYRICS_PLUGIN_URL = './plugins/lyrics.js';
+
   async function loadLyrics(seq, title, artist, duration) {
     if (seq !== state.lyrics.requestSeq) return;
     state.lyrics.status = 'loading';
@@ -523,8 +525,16 @@
 
     const controller = new AbortController();
     state.lyrics.controller = controller;
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
+      // 优先走标准歌词插件：companion 多源聚合 → 纯前端 LRCLIB，由插件内部决定。
+      const pluginResult = await loadLyricsViaPlugin(title, artist, duration, controller.signal);
+      if (seq !== state.lyrics.requestSeq) return;
+      if (pluginResult) {
+        applyLyricsResult(pluginResult, title, artist);
+        return;
+      }
+      // 插件不可用（旧版页面、模块加载失败）时回退到内置 LRCLIB。
       const hit = await findLyrics(title, artist, duration, controller.signal);
       if (seq !== state.lyrics.requestSeq) return;
       if (!hit) {
@@ -548,7 +558,7 @@
         state.lyrics.lines = parsed.lines;
         state.lyrics.source = 'LRCLIB';
         state.lyrics.status = 'ready';
-        cacheLyrics(title, artist, 'ready', parsed.lines);
+        cacheLyrics(title, artist, 'ready', parsed.lines, 'LRCLIB');
       }
       renderLyricsPreview();
     } catch (err) {
@@ -560,6 +570,60 @@
       window.clearTimeout(timeout);
       if (state.lyrics.controller === controller) state.lyrics.controller = null;
     }
+  }
+
+  // 通过页面暴露的插件执行器跑 lyrics.js；返回 null 表示插件路径不可用。
+  async function loadLyricsViaPlugin(title, artist, duration, signal) {
+    if (typeof window.ghRunJsPlugin !== 'function') return null;
+    const u = companionURL('/health');
+    const options = {
+      title, artist, duration,
+      companionUrl: u ? `${u.origin}${u.pathname.replace(/\/health$/, '')}` : '',
+      companionToken: u ? (u.searchParams.get('token') || '') : '',
+      timeout: 12,
+      refresh: 1,
+    };
+    try {
+      const data = await Promise.race([
+        window.ghRunJsPlugin(LYRICS_PLUGIN_URL, options),
+        new Promise((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })),
+      ]);
+      if (!data || data.view !== 'lyrics') return null;
+      if (data.status === 'idle' || data.status === 'loading') return null;
+      return data;
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      return null;
+    }
+  }
+
+  function applyLyricsResult(data, title, artist) {
+    const lines = (Array.isArray(data.lines) ? data.lines : []).map((l) => ({
+      time: Number(l.start) || 0,
+      text: String(l.text || ''),
+      trans: String(l.trans || ''),
+    })).filter((l) => l.text).sort((a, b) => a.time - b.time);
+    if (data.status === 'instrumental' || (data.status === 'ready' && !lines.length)) {
+      state.lyrics.lines = [];
+      state.lyrics.status = 'instrumental';
+      state.lyrics.source = data.source || '';
+      cacheLyrics(title, artist, 'instrumental', []);
+    } else if (data.status === 'ready' && lines.length) {
+      state.lyrics.lines = lines;
+      state.lyrics.source = data.source || '插件';
+      state.lyrics.wordLevel = Boolean(data.wordLevel);
+      state.lyrics.status = 'ready';
+      cacheLyrics(title, artist, 'ready', lines, data.source);
+    } else if (data.status === 'error') {
+      state.lyrics.lines = [];
+      state.lyrics.status = 'error';
+    } else {
+      state.lyrics.lines = [];
+      state.lyrics.status = 'none';
+      state.lyrics.source = data.source || '';
+      cacheLyrics(title, artist, 'none', []);
+    }
+    renderLyricsPreview();
   }
 
   async function findLyrics(title, artist, duration, signal) {
@@ -654,10 +718,14 @@
     return `${normalizeLyricText(title)}\u0000${normalizeLyricText(artist)}`;
   }
 
-  function cacheLyrics(title, artist, status, lines) {
+  function cacheLyrics(title, artist, status, lines, source) {
     const key = lyricsCacheKey(title, artist);
     if (!key) return;
-    lyricsCache.set(key, { status, lines: lines.slice(), source: status === 'ready' ? 'LRCLIB' : '' });
+    lyricsCache.set(key, {
+      status,
+      lines: lines.slice(),
+      source: status === 'ready' ? String(source || state.lyrics.source || '') : '',
+    });
     while (lyricsCache.size > LYRICS_CACHE_LIMIT) {
       const oldest = lyricsCache.keys().next().value;
       if (oldest === undefined) break;
@@ -727,7 +795,7 @@
       }
     } else if (lyrics.status === 'loading' || lyrics.status === 'idle') {
       current = '正在匹配歌词…';
-      next = m.artist ? `${m.artist} · LRCLIB` : 'LRCLIB';
+      next = m.artist ? `${m.artist} · 歌词插件` : '歌词插件';
     } else if (lyrics.status === 'instrumental') {
       current = '纯音乐 请欣赏';
       next = '';
@@ -736,7 +804,7 @@
       next = '请检查网络后重试';
     } else if (m.title) {
       current = '暂无同步歌词';
-      next = 'LRCLIB 未找到逐行歌词';
+      next = lyrics.source ? `${lyrics.source} 未找到逐行歌词` : '未找到逐行歌词';
     }
 
     setLyricLine(currentEl, current);

@@ -30,7 +30,7 @@ import (
 	"time"
 )
 
-const version = "0.3.9"
+const version = "0.4.0"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -103,6 +103,7 @@ func main() {
 	mux.HandleFunc("/clipboard", s.handleClipboard)
 	mux.HandleFunc("/sysinfo", s.handleSysInfo)
 	mux.HandleFunc("/media-file", s.handleMediaFile)
+	mux.HandleFunc("/lyrics", s.handleLyrics)
 
 	log.Printf("go-homepage companion %s", version)
 	log.Printf("listening on http://%s", *addr)

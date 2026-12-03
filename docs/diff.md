@@ -29,6 +29,7 @@ Web 壁纸跑在 CEF 里，没有 Node、文件系统、注册表、进程和 CO
 | 系统状态卡的 CPU/内存/磁盘/开机时长 | 只显示 FPS，其余显示「companion 未连接」 | `GET /sysinfo` | 部分依赖 |
 | 壁纸设置里的「粘贴」按钮 | 浏览器剪贴板常挂起，700ms 后失败；可手动/屏幕键盘输入 | `GET /clipboard` | 部分依赖 |
 | 本地图片背景（绝对路径） | 回退 `file:///`，可能能显示但未在真机验证 | `GET /media-file` | 部分依赖（不保证） |
+| 系统媒体条歌词 / 歌词插件 | 只走纯前端 LRCLIB（英文歌为主，中文歌经常没有）；没有 QQ/酷狗/网易云 逐字歌词和翻译 | `GET /lyrics` | **部分依赖（有降级）** |
 
 ## 3. 硬依赖清单
 
@@ -56,7 +57,15 @@ Web 壁纸跑在 CEF 里，没有 Node、文件系统、注册表、进程和 CO
 
 - 页面：`wallpaper-bridge.js` 的 `mediaControl()`，按钮在系统媒体长条上。
 - 接口：`POST /media {action: toggle|next|prev|stop}`，companion 在 Windows 上用 `keybd_event` 发媒体键，不依赖具体播放器。
-- 无 companion：`mediaControl()` 直接 return，按钮点了没反应；**展示**（曲名/歌手/封面/进度/LRCLIB 歌词）仍然正常，因为元数据来自 Wallpaper API，歌词来自 LRCLIB，都不经过 companion。
+- 无 companion：`mediaControl()` 直接 return，按钮点了没反应；**展示**（曲名/歌手/封面/进度/歌词）仍然正常，因为元数据来自 Wallpaper API，歌词由标准插件 `static/plugins/lyrics.js` 在没有 companion 时自动降级为纯前端 LRCLIB。
+
+### 3.5 歌词（可选增强，非硬依赖）
+
+- 页面：`static/plugins/lyrics.js`（标准 JS 插件，`store.json` 已登记）；壁纸壳层 `wallpaper-bridge.js` 的 `loadLyricsViaPlugin()` 通过 `window.ghRunJsPlugin` 调用同一个插件，再喂给 `renderLyricsPreview()`。
+- 接口：`GET /lyrics?title=&artist=&album=&duration=&providers=&token=`，返回 `{found, source, score, wordLevel, lines[], tried[], latencyMs, hint, cached}`。
+- 有 companion：QQ 音乐优先（逐字 + 翻译），其余 网易云 / 酷狗 / LRCLIB 并发，统一 Jaro-Winkler 评分（标题 0.40 / 歌手 0.40 / 专辑 0.10 / 时长 0.10，≥80 直接采纳），128 条内存缓存（命中 1h、未命中 30s）。
+- 无 companion：插件自动回退纯前端 LRCLIB，用同一套评分；LRCLIB 对中文歌覆盖很差，这是有/无 companion 体验差距最大的一项，但**不是必须**——媒体条没有歌词也能正常显示曲名/进度。
+- 已知限制：汽水音乐搜索接口返回空体，provider 保留但当前不可用；网易云公开搜索对热门歌常只返回翻唱版本，原唱命中率低。
 
 ## 4. 部分依赖（有降级）
 
@@ -65,6 +74,7 @@ Web 壁纸跑在 CEF 里，没有 Node、文件系统、注册表、进程和 CO
 | 系统状态卡 | 只保留 FPS；CPU/内存/磁盘/uptime 显示「companion 未连接」 | `fetchRuntime()` 请求 `/sysinfo` 失败就把这些字段置空，不报错 |
 | 剪贴板粘贴 | 回退 `navigator.clipboard.readText()`，700ms 超时；再失败弹 toast | CEF 的 `file://` 页面里这个 API 经常一直 pending，实际等于不可用；手动输入和屏幕键盘不受影响 |
 | 本地图片背景 | 回退 `file:///` | 没有真机验证，不作为可用能力承诺 |
+| 歌词 | 回退纯前端 LRCLIB（`lyrics.js` 内部自动处理，调用方无需分支） | 没有 QQ/酷狗/网易云 多源和逐字歌词；companion 请求失败会记入 `tried[].state = "error"` 并提示 `warning` |
 
 ## 5. 完全不需要 companion
 
@@ -116,7 +126,7 @@ Web 壁纸跑在 CEF 里，没有 Node、文件系统、注册表、进程和 CO
 - 页面管理、拖拽布局、窗口吸附、主题/强调色/字体、组件与背景透明度；
 - 待机自动隐藏、屏幕键盘（纯鼠标输入）；
 - 背景：主题渐变、HTTPS 图片/视频、WebEngine 属性里的 `file:///` 视频（同样受 3.3 限制）；
-- 系统媒体长条：元数据、封面、播放进度、LRCLIB 双行歌词、音频可视化（Wallpaper API + 前端请求）；
+- 系统媒体长条：元数据、封面、播放进度、双行歌词（无 companion 时为纯前端 LRCLIB）、音频可视化（Wallpaper API + 前端请求）；
 - FPS 显示（Wallpaper API 或 `requestAnimationFrame` 采样）。
 
 ## 6. 关键误区
@@ -185,6 +195,7 @@ curl -s -X POST "http://127.0.0.1:17321/media?token=$TOKEN" \
 | 壁纸库 | `static/js/app.js` `openWallpaperLibrary` / `loadWallpaperLibrary` / `chooseLibraryWallpaper` | `library.go` `scanWallpaperLibrary` / `handleWallpapers` / `serveWallpaperAsset` |
 | 本地媒体 | `static/js/app.js` `localMediaPath` / `mediaUrl` | `main.go` `handleMediaFile` |
 | 媒体控制 | `wallpaper/wallpaper-bridge.js` `mediaControl` / `bindMediaControls` | `main.go` `handleMedia` / `media_windows.go` |
+| 歌词 | `static/plugins/lyrics.js`；`wallpaper/wallpaper-bridge.js` `loadLyricsViaPlugin` / `applyLyricsResult` | `lyrics_http.go` `handleLyrics`；`lyrics.go` `FetchLyrics`；`lyrics_providers.go` / `lyrics_parse.go` / `lyrics_crypto.go` |
 | 剪贴板 | `static/js/app.js` `wpKeyboardPaste` | `main.go` `handleClipboard` |
 | 系统状态 | `static/js/app.js` `fetchRuntime` | `main.go` `handleSysInfo` / `sysinfo_windows.go` |
 | 地址与 token | `companionBase` / `companionEndpoint` / `shortcutsEndpoint` | `main.go` `checkToken` / `cors` |
@@ -194,3 +205,4 @@ curl -s -X POST "http://127.0.0.1:17321/media?token=$TOKEN" \
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-03 | 首版：逐一核对 25 个内置 JS 插件、6 个内置组件与壁纸壳层能力，标注硬依赖/部分依赖/无关 |
+| 2026-12-03 | 新增 3.5 歌词：标准插件 `lyrics.js`，有 companion 走 `/lyrics` 多源聚合，无则纯前端 LRCLIB；总表/部分依赖/代码索引同步 |
